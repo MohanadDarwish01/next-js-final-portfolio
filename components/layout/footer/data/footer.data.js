@@ -1,0 +1,61 @@
+export const FOOTER_DATA = {
+  en: {
+    brandName: 'Mohanad Darwish',
+    brandTagline: 'Graphic Designer',
+    // Optional: set logoSrc to '/images/logo-signature.svg' if you have your signature SVG/PNG in public/
+    logoSrc: '/images/logo-signature.png',
+    description:
+      'Full Stack Developer building modern websites, dashboards, and scalable digital experiences.',
+    ctaLabel: 'Hire Me',
+    ctaHref: '/contact',
+    quickLinksTitle: 'Quick Links',
+    quickLinks: [
+      { label: 'Home', href: '/' },
+      { label: 'Projects', href: '/projects' },
+      { label: 'Services', href: '/#services' },
+      { label: 'About', href: '/about' },
+      { label: 'Contact', href: '/contact' },
+    ],
+    contactTitle: 'Contact',
+    email: 'hello@example.com',
+    copiedLabel: 'Copied!',
+    phone: '+20 100 000 0000',
+    phoneHref: 'tel:+201000000000',
+    location: 'Egypt',
+    socials: [
+      { id: 'instagram', label: 'Photography / Instagram', href: 'https://instagram.com' },
+      { id: 'linkedin', label: 'Portfolio / LinkedIn', href: 'https://linkedin.com' },
+      { id: 'github', label: 'Code / GitHub', href: 'https://github.com' },
+    ],
+    copyright: '© 2026 Mohand. All rights reserved.',
+  },
+  ar: {
+    brandName: 'مهند درويش',
+    brandTagline: 'مصمم ويب وتجربة مستخدم',
+    logoSrc: null,
+    description:
+      'مطور ومصمم واجهات متكاملة لبناء المواقع الحديثة ولوحات التحكم والتجارب الرقمية القابلة للتوسع.',
+    ctaLabel: 'وظّفني الآن',
+    ctaHref: '/contact',
+    quickLinksTitle: 'روابط سريعة',
+    quickLinks: [
+      { label: 'الرئيسية', href: '/' },
+      { label: 'المشاريع', href: '/projects' },
+      { label: 'الخدمات', href: '/#services' },
+      { label: 'نبذة عني', href: '/about' },
+      { label: 'تواصل معي', href: '/contact' },
+    ],
+    contactTitle: 'تواصل معي',
+    email: 'hello@example.com',
+    copiedLabel: 'تم النسخ!',
+    phone: '+20 100 000 0000',
+    phoneHref: 'tel:+201000000000',
+    location: 'مصر',
+    socials: [
+      { id: 'instagram', label: 'التصوير / إنستغرام', href: 'https://instagram.com' },
+      { id: 'linkedin', label: 'الأعمال / لينكدإن', href: 'https://linkedin.com' },
+      { id: 'github', label: 'البرمجة / جيت هب', href: 'https://github.com' },
+    ],
+    copyright: '© 2026 مهند. جميع الحقوق محفوظة.',
+  },
+};

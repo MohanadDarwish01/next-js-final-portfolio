@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-en), var(--font-ar), ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  --color-bg-page: #0a0c0a;
+  --color-bg-card: #121612;
+  --color-bg-glass: rgba(10, 12, 10, 0.78);
+  --color-text-primary: #ffffff;
+  --color-text-muted: #a1a1aa;
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-primary: #b6f04a;
+  --color-primary-text: #b6f04a;
+
+  /* Navbar Dark tokens */
+  --nav-text: #d4d4d8;
+  --nav-text-hover: #ffffff;
+  --nav-icon: #a1a1aa;
+  --nav-active-bg: rgba(182, 240, 74, 0.15);
+  --nav-active-border: rgba(182, 240, 74, 0.35);
+  --nav-active-text: #b6f04a;
+  --nav-active-shadow: 0 0 20px rgba(182, 240, 74, 0.12);
+  --nav-control-bg: rgba(255, 255, 255, 0.08);
+  --nav-control-border: rgba(255, 255, 255, 0.15);
+  --nav-control-text: #f4f4f5;
+
+  /* Scrollbar Dark tokens */
+  --scrollbar-track: #0a0c0a;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(182, 240, 74, 0.78);
+  --scrollbar-thumb-active: #b6f04a;
+
+  color-scheme: dark;
+}
+
+/* Default (English first, Arabic font handles Arabic glyphs) */
+html,
+body {
+  font-family: var(--font-en), var(--font-ar), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Arabic / RTL mode */
+html[dir="rtl"],
+html[dir="rtl"] body,
+html[lang="ar"],
+html[lang="ar"] body {
+  --font-sans: var(--font-ar), var(--font-en), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ar), var(--font-en), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Custom Scrollbar — Chrome, Edge, Safari */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2.5px solid var(--scrollbar-track);
+  transition: background-color 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+/* Firefox fallback */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
+::selection {
+  background-color: var(--color-primary);
+  color: #0a0c0a;
+}
+
+@keyframes icon-wiggle {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-10deg) scale(1.08);
+  }
+  75% {
+    transform: rotate(10deg) scale(1.08);
+  }
+}
+
+.animate-icon-wiggle {
+  animation: icon-wiggle 2.8s ease-in-out infinite;
+}
