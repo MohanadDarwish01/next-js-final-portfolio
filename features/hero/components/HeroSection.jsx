@@ -185,38 +185,41 @@ export default function HeroSection({
   }, [isLoaded, variantConfig, imagesRef]);
 
   return (
-    <>
+    <div className="relative">
       {(!variantConfig || !isLoaded) && <HeroLoader progress={progress} />}
 
-      <section
-        ref={sectionRef}
-        className="bg-hero-grid relative h-[100svh] w-full overflow-hidden bg-[var(--color-bg-page)]"
-      >
-        {/* Mirrors the video frames horizontally in RTL */}
-        <div className="pointer-events-none absolute inset-0 h-full w-full rtl:-scale-x-100">
-          <HeroCanvas ref={canvasRef} />
-        </div>
+      {/* Dedicated wrapper so GSAP ScrollTrigger's pin-spacer never detaches <section> from siblings React reconciles */}
+      <div className="relative">
+        <section
+          ref={sectionRef}
+          className="bg-hero-grid relative h-[100svh] w-full overflow-hidden bg-[var(--color-bg-page)]"
+        >
+          {/* Mirrors the video frames horizontally in RTL */}
+          <div className="pointer-events-none absolute inset-0 h-full w-full rtl:-scale-x-100">
+            <HeroCanvas ref={canvasRef} />
+          </div>
 
-        {/* Seamless bottom melt into Services (#0a0c0a) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[36%]"
-          style={{
-            background:
-              'linear-gradient(to top, var(--color-bg-page) 0%, rgba(10, 12, 10, 0.94) 22%, rgba(10, 12, 10, 0.6) 55%, rgba(10, 12, 10, 0.18) 80%, transparent 100%)',
-          }}
-        />
+          {/* Seamless bottom melt into Services (#0a0c0a) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[36%]"
+            style={{
+              background:
+                'linear-gradient(to top, var(--color-bg-page) 0%, rgba(10, 12, 10, 0.94) 22%, rgba(10, 12, 10, 0.6) 55%, rgba(10, 12, 10, 0.18) 80%, transparent 100%)',
+            }}
+          />
 
-        <HeroIntroText
-          content={intro}
-          introRef={introRef}
-          progressTextRef={progressTextRef}
-          progressBarRef={progressBarRef}
-          onScrollExplore={handleScrollExplore}
-        />
+          <HeroIntroText
+            content={intro}
+            introRef={introRef}
+            progressTextRef={progressTextRef}
+            progressBarRef={progressBarRef}
+            onScrollExplore={handleScrollExplore}
+          />
 
-        <HeroOverlay ref={overlayRef} content={overlay} langKey={lang} />
-      </section>
-    </>
+          <HeroOverlay ref={overlayRef} content={overlay} langKey={lang} />
+        </section>
+      </div>
+    </div>
   );
 }
