@@ -1,39 +1,36 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ABOUT_DATA } from '../data/about.data';
+import { getAboutContent } from '../api/about.service';
+import { aboutMock } from '../mocks/about.mock';
 
-export function useAboutContent(initialData = null, initialLang = null) {
-  const { i18n } = useTranslation();
-  const rawLang = i18n.resolvedLanguage || i18n.language || initialLang || 'en';
-  const lang = rawLang.startsWith('ar') ? 'ar' : 'en';
-  const isRtl = lang === 'ar';
+export function useAboutContent(initialLang = 'en', initialData = null) {
+    const { i18n } = useTranslation();
 
-  const localized =
-    initialData && initialLang === lang
-      ? initialData
-      : ABOUT_DATA[lang] || ABOUT_DATA.en;
+    const resolvedLang = (i18n?.resolvedLanguage || i18n?.language || initialLang)
+        .toLowerCase()
+        .startsWith('ar')
+        ? 'ar'
+        : 'en';
 
-  const [activeIndex, setActiveIndex] = useState(0);
+    const [data, setData] = useState(
+        initialData ?? aboutMock[resolvedLang] ?? aboutMock.en
+    );
 
-  const chapters = localized.chapters || [];
-  const safeIndex =
-    chapters.length > 0 ? Math.min(activeIndex, chapters.length - 1) : 0;
-  const activeChapter = chapters[safeIndex] || null;
+    useEffect(() => {
+        if (initialData) setData(initialData);
+    }, [initialData]);
 
-  return {
-    lang,
-    isRtl,
-    content: localized,
-    portrait: {
-      src: ABOUT_DATA.portrait.src,
-      alt: ABOUT_DATA.portrait.alt[lang] || ABOUT_DATA.portrait.alt.en,
-    },
-    cv: ABOUT_DATA.cv,
-    chapters,
-    activeIndex: safeIndex,
-    activeChapter,
-    setActiveIndex,
-  };
+    useEffect(() => {
+        let active = true;
+        getAboutContent(resolvedLang).then((res) => {
+            if (active) setData(res);
+        });
+        return () => {
+            active = false;
+        };
+    }, [resolvedLang]);
+
+    return { data, locale: resolvedLang };
 }

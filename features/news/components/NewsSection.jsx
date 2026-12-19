@@ -6,6 +6,7 @@ import SectionScrollReveal from '@/components/common/SectionScrollReveal';
 import { useNewsDeck } from '../hooks/useNewsDeck';
 import NewsCardStack from './NewsCardStack';
 import NewsReaderModal from './NewsReaderModal';
+import SectionHeader from '@/components/ui/SectionHeader';
 
 export default function NewsSection({
   initialData = null,
@@ -45,33 +46,15 @@ export default function NewsSection({
             className="space-y-7 text-start lg:col-span-6"
           >
             {/* Editorial Eyebrow: hairline + glowing dot + uppercase pulse + hairline */}
-            <div data-reveal="pop-badge" className="inline-flex items-center gap-3">
-              <span
-                aria-hidden="true"
-                className="h-px w-6 bg-gradient-to-r from-transparent to-[#b6f04a]/70 rtl:bg-gradient-to-l"
-              />
-              <span className="h-2 w-2 rounded-full bg-[#b6f04a] shadow-[0_0_10px_rgba(182,240,74,0.9)]" />
-              <span className="font-mono text-[11px] font-semibold tracking-[0.2em] text-[#b6f04a] rtl:font-sans rtl:text-xs rtl:tracking-normal">
-                {content.eyebrow}
-              </span>
-              <span
-                aria-hidden="true"
-                className="h-px w-8 bg-gradient-to-l from-transparent to-[#b6f04a]/50 rtl:bg-gradient-to-r"
-              />
-            </div>
+            <SectionHeader
+              eyebrow={content.eyebrow}
+              heading={content.heading}
+              headingAccent={content.headingAccent}
+              subtitle={content.subtitle}
+              theme="lime"
+              layout="left"
+            />
 
-            {/* Stacked Two-Tone Display Headline */}
-            <h2 className="text-4xl font-black leading-[1.06] tracking-tight text-white rtl:leading-[1.24] rtl:tracking-normal sm:text-5xl lg:text-[3.5rem]">
-              <span className="block">{content.heading}</span>
-              <span className="block text-[var(--color-primary-text)]">
-                {content.headingAccent}
-              </span>
-            </h2>
-
-            {/* Subtitle */}
-            <p className="max-w-lg text-sm leading-relaxed text-[var(--color-text-muted)] sm:text-base">
-              {content.subtitle}
-            </p>
 
             {/* Category Filter Pills */}
             <div
