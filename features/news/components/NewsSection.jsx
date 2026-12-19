@@ -160,7 +160,7 @@ export default function NewsSection({
             duration={0.62}
             delay={0.08}
             start="top 84%"
-            className="lg:col-span-6"
+            className="lg:col-span-6 px-6 md:px-0"
           >
             {filteredItems.length > 0 ? (
               <NewsCardStack

@@ -30,3 +30,5 @@ export function AboutPortraitCard({ portrait }) {
         </div>
     );
 }
+
+export default AboutPortraitCard;

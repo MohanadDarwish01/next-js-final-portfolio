@@ -48,7 +48,7 @@ export function AboutTrustStrip({ trustStrip, isRtl = false }) {
 
             <div className="flex flex-col lg:flex-row lg:items-center">
                 {/* Left: Trust Label */}
-                <div className="flex shrink-0 items-center gap-3 border-b border-white/10 px-6 py-5 sm:px-10 lg:border-b-0 lg:border-e">
+                <div className="flex shrink-0 items-center gap-3 px-6 py-5 sm:px-10 ">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#a9f542]/30 bg-[#a9f542]/10 text-[#a9f542]">
                         <ShieldCheck className="h-4 w-4" />
                     </span>
@@ -81,7 +81,7 @@ export function AboutTrustStrip({ trustStrip, isRtl = false }) {
 
                 {/* Right: Live Production Status Pill */}
                 {trustStrip.note && (
-                    <div className="flex shrink-0 items-center gap-2.5 border-t border-white/10 px-6 py-4 sm:px-10 lg:border-t-0 lg:border-s">
+                    <div className="flex shrink-0 items-center gap-2.5 px-6 py-4 sm:px-10">
                         <span className="relative flex h-2 w-2 shrink-0">
                             <motion.span
                                 animate={{ scale: [1, 2.1, 1], opacity: [0.8, 0, 0.8] }}

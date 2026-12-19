@@ -95,12 +95,16 @@ html[lang="ar"] body {
 }
 
 @keyframes icon-wiggle {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: rotate(0deg) scale(1);
   }
+
   25% {
     transform: rotate(-10deg) scale(1.08);
   }
+
   75% {
     transform: rotate(10deg) scale(1.08);
   }
