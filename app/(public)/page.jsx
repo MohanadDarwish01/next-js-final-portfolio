@@ -7,6 +7,9 @@ import { getStatsContent } from '@/features/stats/api/stats.service';
 import NewsSection from '@/features/news/components/NewsSection';
 import { StatsSection } from '@/features/stats/components/StatsSection';
 import PortfolioSection from '@/features/portfolio/components/PortfolioSection';
+import ReviewsSection from '@/features/reviews/components/ReviewsSection';
+import HomeContactSection from '@/features/contact/components/HomeContactSection';
+import { getContactContent } from '@/features/contact/api/contact.service';
 
 export const instant = false;
 
@@ -20,6 +23,8 @@ export default async function HomePage() {
     fetchServicesDataFromApi(initialLang),
     getStatsContent(initialLang),
   ]);
+
+  const contactData = await getContactContent(initialLang);
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
@@ -47,6 +52,8 @@ export default async function HomePage() {
           <PortfolioSection />
           <ServicesSection initialData={servicesData} initialLang={initialLang} />
           <NewsSection />
+          <ReviewsSection isRtl={initialLang === 'ar'} />
+          <HomeContactSection data={contactData} isRtl={initialLang === 'ar'} />
 
         </div>
       </div>

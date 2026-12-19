@@ -1,0 +1,161 @@
+export const contactMock = {
+    en: {
+        eyebrow: '01 // Inquiry Prompt',
+        heading: "Let's build something tangible",
+        headingAccent: 'together.',
+        subtitle:
+            'Have a project in mind, a platform to scale, or an engineering challenge? Drop a message or reach out through any direct channel.',
+        availability:
+            'Currently booking Q1 2027 projects — Average response < 2 hours',
+        channelsHeading: 'Direct Channels',
+        channelsTag: '[ 02 // COMMUNICATIONS ]',
+        channels: [
+            {
+                id: 'email',
+                label: 'Email',
+                value: 'mohanaddarwish01@gmail.com',
+                note: 'Direct inquiry',
+                href: 'mailto:mohanaddarwish01@gmail.com',
+                icon: 'mail',
+            },
+            {
+                id: 'whatsapp',
+                label: 'WhatsApp / Call',
+                value: '+20 1117521556',
+                note: 'Immediate chat / Cairo (GMT+2)',
+                href: 'https://wa.me/201117521556',
+                icon: 'phone',
+            },
+            {
+                id: 'github',
+                label: 'GitHub',
+                value: 'github.com/MohanadDarwish01',
+                note: 'Open source & codebases',
+                href: 'https://github.com/MohanadDarwish01',
+                icon: 'github',
+            },
+            {
+                id: 'linkedin',
+                label: 'LinkedIn',
+                value: 'linkedin.com/in/mohanaddarwish01',
+                note: 'Professional network',
+                href: 'https://www.linkedin.com/in/mohanaddarwish01/',
+                icon: 'linkedin',
+            },
+        ],
+        formEyebrow: '03 // Project Brief Form',
+        formHeading: 'Start a',
+        formHeadingAccent: 'Conversation',
+        formSubtitle:
+            "Fill in the brief below, and let's bring your idea to production.",
+        fields: {
+            fullName: { label: 'Full Name', placeholder: 'e.g., Jane Doe' },
+            email: { label: 'Email Address', placeholder: 'e.g., jane@company.com' },
+            company: {
+                label: 'Company / Organization',
+                placeholder: 'e.g., Duaya / Startup',
+            },
+            projectType: {
+                label: 'Project Type',
+                placeholder: 'e.g., Web App / Digital Health / SaaS',
+            },
+            budget: {
+                label: 'Estimated Budget',
+                placeholder: 'Select a budget range',
+                options: ['$5K – $10K', '$10K – $25K', '$25K – $50K', '$50K+'],
+            },
+            message: {
+                label: 'Tell me about your project',
+                placeholder:
+                    'Describe your objectives, timeline, and core technical requirements...',
+            },
+            nda: 'Include NDA request / non-disclosure agreement required',
+        },
+        submitLabel: 'Send Inquiry',
+        submittingLabel: 'Sending...',
+        successMessage: 'Inquiry sent! I will reply within 2 hours.',
+        clock: {
+            location: 'CAIRO, EGYPT // GMT+2',
+            onlineStatus: 'ACTIVE WORKING HOURS • CURRENTLY ONLINE',
+            offlineStatus: 'OFF HOURS • WILL RESPOND NEXT MORNING',
+            note: 'Based in Cairo, operating on local and global remote timelines (EST / CET overlapping).',
+        },
+    },
+    ar: {
+        eyebrow: '01 // تواصل معي',
+        heading: 'لنبني معاً منتجاً رقمياً',
+        headingAccent: 'ملموساً.',
+        subtitle:
+            'لديك فكرة مشروع، منصة تحتاج للتوسع، أو تحدٍ هندسي؟ أرسل رسالة أو تواصل مباشرة عبر أي قناة.',
+        availability:
+            'متاح حالياً لحجز مشاريع الربع الأول 2027 — متوسط الرد أقل من ساعتين',
+        channelsHeading: 'قنوات التواصل المباشر',
+        channelsTag: '[ 02 // COMMUNICATIONS ]',
+        channels: [
+            {
+                id: 'email',
+                label: 'البريد الإلكتروني',
+                value: 'mohanaddarwish01@gmail.com',
+                note: 'استفسار مباشر',
+                href: 'mailto:mohanaddarwish01@gmail.com',
+                icon: 'mail',
+            },
+            {
+                id: 'whatsapp',
+                label: 'واتساب / اتصال',
+                value: '+20 1117521556',
+                note: 'محادثة فورية / القاهرة (GMT+2)',
+                href: 'https://wa.me/201117521556',
+                icon: 'phone',
+            },
+            {
+                id: 'github',
+                label: 'GitHub',
+                value: 'github.com/MohanadDarwish01',
+                note: 'المشاريع والأكواد',
+                href: 'https://github.com/MohanadDarwish01',
+                icon: 'github',
+            },
+            {
+                id: 'linkedin',
+                label: 'LinkedIn',
+                value: 'linkedin.com/in/mohanaddarwish01',
+                note: 'الشبكة المهنية',
+                href: 'https://www.linkedin.com/in/mohanaddarwish01/',
+                icon: 'linkedin',
+            },
+        ],
+        formEyebrow: '03 // تفاصيل المشروع',
+        formHeading: 'ابدأ',
+        formHeadingAccent: 'محادثة',
+        formSubtitle: 'املأ تفاصيل المشروع أدناه، ولنحول فكرتك إلى منتج فعلي.',
+        fields: {
+            fullName: { label: 'الاسم الكامل', placeholder: 'مثال: أحمد محمد' },
+            email: { label: 'البريد الإلكتروني', placeholder: 'example@company.com' },
+            company: { label: 'الشركة / المؤسسة', placeholder: 'مثال: Duaya / Startup' },
+            projectType: {
+                label: 'نوع المشروع',
+                placeholder: 'مثال: تطبيق ويب / منصة صحية / SaaS',
+            },
+            budget: {
+                label: 'الميزانية التقديرية',
+                placeholder: 'اختر نطاق الميزانية',
+                options: ['$5K – $10K', '$10K – $25K', '$25K – $50K', '$50K+'],
+            },
+            message: {
+                label: 'حدثني عن مشروعك',
+                placeholder: 'اشرح الأهداف، الجدول الزمني، والمتطلبات التقنية الأساسية...',
+            },
+            nda: 'إرفاق طلب اتفاقية عدم إفصاح (NDA)',
+        },
+        submitLabel: 'إرسال الطلب',
+        submittingLabel: 'جاري الإرسال...',
+        successMessage: 'تم إرسال طلبك بنجاح! سأرد عليك خلال ساعتين.',
+        clock: {
+            location: 'القاهرة، مصر // GMT+2',
+            onlineStatus: 'ساعات العمل النشطة • متاح الآن',
+            offlineStatus: 'خارج أوقات العمل • سأرد في الصباح التالي',
+            note: 'أعمل من القاهرة بالتوافق مع التوقيت المحلي والعالمي (تداخل مع EST / CET).',
+        },
+    },
+};
