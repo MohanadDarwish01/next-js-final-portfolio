@@ -6,6 +6,7 @@ import SectionScrollReveal from '@/components/common/SectionScrollReveal';
 import CenteredCarousel from '@/components/common/CenteredCarousel';
 import { useServicesContent } from '../hooks/useServicesContent';
 import ServiceCard from './ServiceCard';
+import SectionHeader from '@/components/ui/SectionHeader';
 
 export default function ServicesSection({
   initialData = null,
@@ -29,27 +30,15 @@ export default function ServicesSection({
           start="top 86%"
           className="mx-auto mb-12 flex max-w-3xl flex-col items-center space-y-4 text-center lg:mb-14"
         >
-          <div data-reveal="pop-badge" className="inline-flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="h-px w-8 bg-gradient-to-r from-transparent to-[#b6f04a]/70 rtl:bg-gradient-to-l"
-            />
-            <span className="h-2 w-2 rounded-full bg-[#b6f04a] shadow-[0_0_10px_rgba(182,240,74,0.9)]" />
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-[#b6f04a] rtl:font-sans rtl:text-xs rtl:tracking-normal">
-              {content.eyebrow}
-            </span>
-            <span
-              aria-hidden="true"
-              className="h-px w-8 bg-gradient-to-l from-transparent to-[#b6f04a]/70 rtl:bg-gradient-to-r"
-            />
-          </div>
 
-          <h2 className="text-3xl font-black leading-[1.12] tracking-tight text-white rtl:leading-[1.28] rtl:tracking-normal sm:text-5xl">
-            {content.heading}{' '}
-            <span className="text-[var(--color-primary-text)]">
-              {content.headingAccent}
-            </span>
-          </h2>
+          <SectionHeader
+            eyebrow={content.eyebrow}
+            heading={content.heading}
+            headingAccent={content.headingAccent}
+            theme="lime"
+            layout="center"
+          />
+
         </SectionScrollReveal>
 
         {/* Shared Centered ServicesSwiper */}

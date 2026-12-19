@@ -1,160 +1,196 @@
 'use client';
 
-/* 1. Exponential Neon Growth Curve (Projects Shipped card) */
-export function GrowthCurveVisual() {
-  return (
-    <div
-      dir="ltr"
-      aria-hidden="true"
-      className="pointer-events-none relative h-40 w-full max-w-[300px] self-end sm:h-44"
-    >
-      <svg
-        viewBox="0 0 280 165"
-        fill="none"
-        className="h-full w-full overflow-visible"
-      >
-        <defs>
-          <linearGradient id="statCurveFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#b6f04a" stopOpacity="0.28" />
-            <stop offset="75%" stopColor="#b6f04a" stopOpacity="0.04" />
-            <stop offset="100%" stopColor="#b6f04a" stopOpacity="0" />
-          </linearGradient>
-          <filter id="statLimeGlow" x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="4" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
+import { motion } from 'framer-motion';
+import { RefreshCw } from 'lucide-react';
+import { useState } from 'react';
 
-        {/* Soft gradient area under the curve */}
-        <path
-          d="M 16 146 C 85 140, 165 125, 256 26 L 256 158 L 16 158 Z"
-          fill="url(#statCurveFill)"
-          className="stat-curve-area"
-        />
+export function StatVisual({ type, active = true, onRefresh }) {
+  if (type === 'sparkline') {
+    return (
+      <div className="relative h-14 w-full max-w-[180px] self-end">
+        <svg
+          viewBox="0 0 180 56"
+          className="h-full w-full overflow-visible"
+          fill="none"
+        >
+          <defs>
+            <linearGradient id="limeSpark" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#94d82d" stopOpacity="0.15" />
+              <stop offset="100%" stopColor="#a9f542" stopOpacity="1" />
+            </linearGradient>
+            <filter id="glowDot" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
 
-        {/* Self-drawing exponential neon line */}
-        <path
-          d="M 16 146 C 85 140, 165 125, 256 26"
-          stroke="#b6f04a"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          filter="url(#statLimeGlow)"
-          className="stat-curve-path"
-        />
+          <motion.path
+            d="M4 44 C 24 44, 34 26, 54 36 C 72 44, 86 16, 108 24 C 128 32, 146 28, 166 12"
+            stroke="url(#limeSpark)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            initial={false}
+            animate={{
+              pathLength: active ? 1 : 0,
+              opacity: active ? 1 : 0.25,
+            }}
+            transition={{
+              duration: 1.25,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+          />
 
-        {/* Milestone nodes along the curve */}
-        <circle cx="16" cy="146" r="3.5" fill="#b6f04a" className="stat-curve-dot" />
-        <circle cx="76" cy="138" r="3.5" fill="#b6f04a" className="stat-curve-dot" />
-        <circle cx="136" cy="122" r="3.5" fill="#b6f04a" className="stat-curve-dot" />
-        <circle cx="196" cy="87" r="3.5" fill="#b6f04a" className="stat-curve-dot" />
+          <motion.circle
+            cx="166"
+            cy="12"
+            r="4.5"
+            fill="#b6ff4d"
+            filter="url(#glowDot)"
+            initial={false}
+            animate={{
+              scale: active ? 1 : 0,
+              opacity: active ? 1 : 0,
+            }}
+            transition={{
+              duration: 0.35,
+              delay: active ? 1.05 : 0,
+              type: 'spring',
+              stiffness: 400,
+              damping: 20,
+            }}
+          />
+        </svg>
+      </div>
+    );
+  }
 
-        {/* Glowing peak beacon */}
-        <g className="stat-curve-dot">
-          <circle cx="256" cy="26" r="14" fill="#b6f04a" fillOpacity="0.2" />
-          <circle cx="256" cy="26" r="8" fill="#b6f04a" fillOpacity="0.45" />
-          <circle cx="256" cy="26" r="5" fill="#d9ff7a" filter="url(#statLimeGlow)" />
-        </g>
-      </svg>
-    </div>
-  );
-}
+  if (type === 'meter') {
+    const total = 18;
+    const filled = 13;
 
-/* 2. Ascending 6-Bar Volume Chart (Live Product Users card) */
-const BAR_HEIGHTS = [16, 28, 40, 56, 76, 100];
-
-export function AscendingBarsVisual() {
-  return (
-    <div
-      dir="ltr"
-      aria-hidden="true"
-      className="mt-8 flex h-24 w-full items-end justify-between gap-2.5 sm:gap-3"
-    >
-      {BAR_HEIGHTS.map((height, idx) => {
-        const isPeak = idx === BAR_HEIGHTS.length - 1;
-        return (
-          <div
-            key={idx}
-            className="flex h-full flex-1 items-end"
-          >
+    return (
+      <div className="relative flex w-full flex-col gap-3">
+        <div className="flex w-full items-end justify-between px-1 opacity-25">
+          {Array.from({ length: 19 }).map((_, i) => (
             <span
-              style={{ height: `${height}%` }}
-              className={`stat-bar-col block w-full origin-bottom rounded-md transition-transform duration-300 ${
-                isPeak
-                  ? 'bg-[#b6f04a] shadow-[0_0_28px_-2px_rgba(182,240,74,0.85)]'
-                  : 'border border-white/10 bg-white/[0.06] group-hover:border-white/15 group-hover:bg-white/[0.09]'
-              }`}
+              key={i}
+              className={
+                i % 6 === 0 ? 'h-3 w-px bg-zinc-400' : 'h-1.5 w-px bg-zinc-500'
+              }
             />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+          ))}
+        </div>
 
-/* 3. Connected Client Feedback Node Network (Satisfaction card) */
-export function NetworkReviewsVisual() {
-  return (
-    <div
-      dir="ltr"
-      aria-hidden="true"
-      className="pointer-events-none relative hidden h-40 w-[250px] shrink-0 self-end sm:block"
-    >
-      {/* Subtle connector lines + central neon hub */}
-      <svg
-        viewBox="0 0 250 160"
-        fill="none"
-        className="absolute inset-0 h-full w-full"
-      >
-        <path
-          d="M 92 34 L 146 46 L 114 84 L 140 130 L 82 138"
-          stroke="rgba(182, 240, 74, 0.28)"
-          strokeWidth="1.2"
-        />
-        <path
-          d="M 114 84 L 178 90"
-          stroke="rgba(182, 240, 74, 0.25)"
-          strokeWidth="1.2"
-        />
+        <div className="flex items-center gap-1 rounded-full bg-zinc-900/90 p-1">
+          {Array.from({ length: total }).map((_, i) => {
+            const isFilled = i < filled;
+            const targetOpacity = isFilled ? 0.35 + (i / filled) * 0.65 : 1;
 
-        {/* Secondary subtle nodes */}
-        <circle cx="146" cy="46" r="3.2" fill="#b6f04a" fillOpacity="0.55" />
-        <circle cx="140" cy="130" r="3.2" fill="#b6f04a" fillOpacity="0.55" />
-
-        {/* Central glowing lime hub */}
-        <circle cx="114" cy="84" r="14" fill="#b6f04a" fillOpacity="0.16" />
-        <circle cx="114" cy="84" r="6" fill="#b6f04a" fillOpacity="0.4" />
-        <circle cx="114" cy="84" r="3.8" fill="#d9ff7a" />
-      </svg>
-
-      {/* Mini Feedback Card 1 (Top-Left) */}
-      <div className="stat-node-card absolute left-2 top-3 flex w-28 items-center gap-2 rounded-lg border border-white/10 bg-[#141914]/90 p-2 backdrop-blur-md">
-        <span className="h-4 w-4 shrink-0 rounded-full bg-white/15" />
-        <div className="flex-1 space-y-1">
-          <span className="block h-1.5 w-14 rounded-full bg-white/25" />
-          <span className="block h-1 w-10 rounded-full bg-white/12" />
+            return (
+              <motion.span
+                key={i}
+                initial={false}
+                animate={{
+                  scaleY: active ? 1 : 0.3,
+                  opacity: active ? targetOpacity : isFilled ? 0.15 : 0.4,
+                }}
+                transition={{
+                  duration: 0.3,
+                  delay: active ? i * 0.045 : 0,
+                  ease: 'easeOut',
+                }}
+                className={`h-2 flex-1 origin-bottom rounded-[2px] ${isFilled
+                  ? 'bg-[#a9f542] shadow-[0_0_8px_rgba(169,245,66,0.45)]'
+                  : 'bg-zinc-800/80'
+                  }`}
+              />
+            );
+          })}
         </div>
       </div>
+    );
+  }
 
-      {/* Mini Feedback Card 2 (Middle-Right) */}
-      <div className="stat-node-card absolute right-0 top-[72px] flex w-28 items-center gap-2 rounded-lg border border-white/10 bg-[#141914]/90 p-2 backdrop-blur-md">
-        <span className="h-4 w-4 shrink-0 rounded-full bg-white/15" />
-        <div className="flex-1 space-y-1">
-          <span className="block h-1.5 w-12 rounded-full bg-white/25" />
-          <span className="block h-1 w-9 rounded-full bg-white/12" />
-        </div>
-      </div>
+  if (type === 'ring') {
+    const progress = 0.99; // 99% satisfaction / on-time delivery
+    const ticks = [0, 25, 50, 75, 100];
 
-      {/* Mini Feedback Card 3 (Bottom-Left) */}
-      <div className="stat-node-card absolute bottom-1 left-0 flex w-28 items-center gap-2 rounded-lg border border-white/10 bg-[#141914]/90 p-2 backdrop-blur-md">
-        <span className="h-4 w-4 shrink-0 rounded-full bg-white/15" />
-        <div className="flex-1 space-y-1">
-          <span className="block h-1.5 w-14 rounded-full bg-white/25" />
-          <span className="block h-1 w-11 rounded-full bg-white/12" />
+    return (
+      <div className="flex w-full flex-col gap-3">
+        {/* Top scale labels */}
+        <div className="flex items-center justify-between font-mono text-[10px] text-zinc-500">
+          <span className="uppercase tracking-widest text-zinc-400">
+            SLA
+          </span>
+          <motion.span
+            initial={false}
+            animate={{ opacity: active ? 1 : 0.4 }}
+            transition={{ duration: 0.4 }}
+            className="text-[#b8ff57]"
+          >
+            99%
+          </motion.span>
         </div>
+
+        {/* Full-width glowing track */}
+        <div className="relative h-2.5 w-full overflow-hidden rounded-full border border-white/10 bg-zinc-900/90 p-[1px]">
+          <motion.div
+            initial={false}
+            animate={{ scaleX: active ? progress : 0 }}
+            transition={{ duration: 1.35, ease: [0.22, 1, 0.36, 1] }}
+            className="relative h-full w-full origin-left rounded-full bg-gradient-to-r from-[#5c940d] via-[#94e62c] to-[#c4ff61] shadow-[0_0_16px_rgba(169,245,66,0.55)]"
+          >
+            {/* Glowing tip pulse */}
+            <motion.span
+              animate={{ opacity: active ? [0.6, 1, 0.6] : 0 }}
+              transition={{
+                duration: 1.8,
+                repeat: Infinity,
+                ease: 'easeInOut',
+              }}
+              className="absolute top-1/2 right-0 h-2.5 w-2.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow-[0_0_10px_#b8ff57,0_0_20px_#a9f542]"
+            />
+          </motion.div>
+        </div>
+
+
       </div>
-    </div>
-  );
+    );
+  }
+
+  if (type === 'refresh') {
+    const [spinCount, setSpinCount] = useState(0);
+
+    const handleRefresh = () => {
+      setSpinCount((prev) => prev + 1);
+      onRefresh?.();
+    };
+
+    return (
+      <div className="flex w-full justify-end">
+        <motion.button
+          type="button"
+          onClick={handleRefresh}
+          aria-label="Refresh metric"
+          initial={false}
+          animate={{
+            rotate: active ? spinCount * 360 : -180,
+            scale: active ? 1 : 0.85,
+          }}
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.9 }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-zinc-400 transition-colors hover:border-[#a9f542]/45 hover:bg-[#a9f542]/10 hover:text-[#a9f542]"
+        >
+          <RefreshCw className="h-4 w-4" />
+        </motion.button>
+      </div>
+    );
+  }
+
+
+  return null;
 }
