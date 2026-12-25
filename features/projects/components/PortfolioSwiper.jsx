@@ -5,6 +5,7 @@ import { ArrowUpRight } from 'lucide-react';
 import CenteredCarousel from '@/components/common/CenteredCarousel';
 import ProjectCard from './ProjectCard';
 
+
 export default function PortfolioSwiper({
   items = [],
   lang = 'en',

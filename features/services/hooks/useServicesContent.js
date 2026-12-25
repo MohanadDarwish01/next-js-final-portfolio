@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslation } from 'react-i18next';
-import { SERVICES_DATA } from '../data/services.data';
+import { servicesMock } from '../services/services.mock';
 
 export function useServicesContent(initialData = null, initialLang = null) {
   const { i18n } = useTranslation();
@@ -12,7 +12,9 @@ export function useServicesContent(initialData = null, initialLang = null) {
   const content =
     initialData && initialLang === lang
       ? initialData
-      : SERVICES_DATA[lang] || SERVICES_DATA.en;
+      : servicesMock[lang] || servicesMock.en;
 
   return { lang, isRtl, content };
 }
+
+export default useServicesContent;

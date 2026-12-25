@@ -1,18 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, Download } from 'lucide-react';
 import SectionScrollReveal from '@/components/common/SectionScrollReveal';
 import Button from '@/components/ui/Button';
 import { AboutPortraitCard } from './AboutPortraitCard';
+import { ArrowRight, Download } from 'lucide-react';
 
 export function AboutHeroSection({
+    portrait,
     badge,
     heading,
     bio,
     primaryCta,
     secondaryCta,
-    portrait,
     isRtl = false,
 }) {
     return (
@@ -70,3 +70,6 @@ export function AboutHeroSection({
         </SectionScrollReveal>
     );
 }
+
+
+export default AboutHeroSection;

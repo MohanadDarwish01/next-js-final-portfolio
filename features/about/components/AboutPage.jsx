@@ -2,11 +2,11 @@
 
 import { useAboutContent } from '../hooks/useAboutContent';
 import { aboutMock } from '../mocks/about.mock';
-import { AboutHeroSection } from './AboutHeroSection';
 import { AboutTrustStrip } from './AboutTrustStrip';
 import { AboutStatsRow } from './AboutStatsRow';
 import { AboutExperienceSection } from './AboutExperienceSection';
 import { AboutSkillsMatrix } from './AboutSkillsMatrix';
+import { AboutHeroSection } from './AboutHeroSection';
 
 export function AboutPage({ initialData = null, initialLang = 'en' }) {
     const content = useAboutContent(initialLang, initialData);
@@ -19,7 +19,7 @@ export function AboutPage({ initialData = null, initialLang = 'en' }) {
     return (
         <div
             dir={isRtl ? 'rtl' : 'ltr'}
-            className="relative min-h-screen overflow-hidden bg-[#0b0d0a] text-white pt-20"
+            className="relative min-h-screen overflow-hidden bg-[#0b0d0a] text-white pt-12 md:pt-20"
         >
             {/* Background grid overlay */}
             <div
