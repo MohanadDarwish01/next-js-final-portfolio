@@ -1,0 +1,33 @@
+/* Isolated Studio Dashboard Theme — strictly scoped to [data-dashboard-theme="studio"] */
+[data-dashboard-theme='studio'] {
+  --studio-bg: #080a08;
+  --studio-surface: #0f130f;
+  --studio-surface-elevated: #141914;
+  --studio-border: rgba(255, 255, 255, 0.08);
+  --studio-border-strong: rgba(182, 240, 74, 0.35);
+  --studio-accent: #b6f04a;
+  --studio-accent-soft: rgba(182, 240, 74, 0.12);
+  --studio-text: #f4f7f4;
+  --studio-muted: #98a398;
+
+  background-color: var(--studio-bg);
+  color: var(--studio-text);
+  min-height: 100vh;
+}
+
+[data-dashboard-theme='studio'] .studio-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(182, 240, 74, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(182, 240, 74, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+[data-dashboard-theme='studio'] .studio-card {
+  background: linear-gradient(
+    180deg,
+    rgba(20, 25, 20, 0.92) 0%,
+    rgba(13, 17, 13, 0.96) 100%
+  );
+  border: 1px solid var(--studio-border);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+}
