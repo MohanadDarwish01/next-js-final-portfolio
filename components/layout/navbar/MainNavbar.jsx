@@ -79,6 +79,15 @@ export default function MainNavbar({
         className
       )}
     >
+      {/* Top gradient fade backdrop behind navbar on scroll */}
+      {/* <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-x-0 top-0 -z-10 h-28 bg-gradient-to-b from-[#0a0c0a] via-[#0a0c0a]/75 to-transparent transition-opacity duration-300 sm:h-32',
+          isScrolled ? 'opacity-100' : 'opacity-0'
+        )}
+      /> */}
+
       {/* Floating Rounded Glass Bar */}
       <motion.div
         layout
