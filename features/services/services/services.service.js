@@ -1,6 +1,6 @@
 import { servicesMock } from './services.mock';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
 const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== 'false' || !API_BASE;
 
 async function apiFetch(path, { lang = 'en', revalidate = 60, tags = [] } = {}) {
@@ -21,7 +21,7 @@ async function apiFetch(path, { lang = 'en', revalidate = 60, tags = [] } = {}) 
 
 export async function getServicesContent(lang = 'en') {
   const safeLang = lang === 'ar' ? 'ar' : 'en';
-  const fallback = servicesMock[safeLang];
+  const fallback = servicesMock[safeLang] || servicesMock.en;
 
   if (USE_MOCKS) return fallback;
 
@@ -43,10 +43,15 @@ export async function getServicesContent(lang = 'en') {
         Array.isArray(payload?.kpis) && payload.kpis.length > 0
           ? payload.kpis
           : fallback.kpis,
-      items: Array.isArray(payload?.items) ? payload.items : [],
+      items:
+        Array.isArray(payload?.items) && payload.items.length > 0
+          ? payload.items
+          : fallback.items,
     };
   } catch (err) {
     console.warn('[services.service] Falling back to mock data:', err.message);
     return fallback;
   }
 }
+
+export default getServicesContent;
