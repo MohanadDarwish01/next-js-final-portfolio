@@ -1,30 +1,33 @@
 import { cookies } from 'next/headers';
+import { LANG_COOKIE_KEY } from '@/lib/i18n';
 import HeroSection from '@/features/hero/components/HeroSection';
 import { fetchHeroDataFromApi } from '@/features/hero/services/hero.service';
 import ServicesSection from '@/features/services/components/ServicesSection';
-import { fetchServicesDataFromApi } from '@/features/services/services/services.service';
+import { getServicesContent } from '@/features/services/services/services.service';
 import { getStatsContent } from '@/features/stats/api/stats.service';
 import NewsSection from '@/features/news/components/NewsSection';
 import { StatsSection } from '@/features/stats/components/StatsSection';
-import PortfolioSection from '@/features/portfolio/components/PortfolioSection';
 import ReviewsSection from '@/features/reviews/components/ReviewsSection';
 import HomeContactSection from '@/features/contact/components/HomeContactSection';
 import { getContactContent } from '@/features/contact/api/contact.service';
+import { getProjectsContent } from '@/features/projects/api/projects.service';
+import HomeProjectsSection from '@/features/projects/components/HomeProjectsSection';
 
 export const instant = false;
 
 export default async function HomePage() {
   const cookieStore = await cookies();
   const initialLang =
-    cookieStore.get('portfolio_lang')?.value === 'ar' ? 'ar' : 'en';
+    cookieStore.get(LANG_COOKIE_KEY)?.value === 'ar' ? 'ar' : 'en';
 
-  const [heroData, servicesData, statsData] = await Promise.all([
-    fetchHeroDataFromApi(initialLang),
-    fetchServicesDataFromApi(initialLang),
-    getStatsContent(initialLang),
-  ]);
-
-  const contactData = await getContactContent(initialLang);
+  const [heroData, servicesData, statsData, contactData, projectsData] =
+    await Promise.all([
+      fetchHeroDataFromApi(initialLang),
+      getServicesContent(initialLang),
+      getStatsContent(initialLang),
+      getContactContent(initialLang),
+      getProjectsContent(initialLang),
+    ]);
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
@@ -49,12 +52,11 @@ export default async function HomePage() {
 
         <div className="relative z-10">
           <StatsSection initialData={statsData} initialLang={initialLang} />
-          <PortfolioSection />
+          <HomeProjectsSection data={projectsData} isRtl={initialLang === 'ar'} />
           <ServicesSection initialData={servicesData} initialLang={initialLang} />
           <NewsSection />
           <ReviewsSection isRtl={initialLang === 'ar'} />
           <HomeContactSection data={contactData} isRtl={initialLang === 'ar'} />
-
         </div>
       </div>
     </main>

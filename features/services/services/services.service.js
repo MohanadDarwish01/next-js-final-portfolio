@@ -1,50 +1,57 @@
-import { SERVICES_MOCK_BY_LANG } from './services.mock';
+import { servicesMock } from './services.mock';
 
-export function mapServicesToViewModel(raw) {
-  return {
-    eyebrow: raw.eyebrow,
-    heading: raw.heading,
-    headingAccent: raw.headingAccent,
-    subtitle: raw.subtitle,
-    ctaLabel: raw.ctaLabel,
-    bottomBanner: raw.bottomBanner || null,
-    items: Array.isArray(raw.items)
-      ? raw.items.map((item) => ({
-          id: item.id,
-          number: item.number,
-          icon: item.icon,
-          badge: item.badge || null,
-          featured: Boolean(item.featured),
-          title: item.title,
-          description: item.description,
-          deliverables: Array.isArray(item.deliverables) ? item.deliverables : [],
-          href: item.href || '#contact',
-        }))
-      : [],
-  };
-}
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
+const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== 'false' || !API_BASE;
 
-export function getLocalServicesData(lang) {
-  const key = lang?.startsWith('ar') ? 'ar' : 'en';
-  return SERVICES_MOCK_BY_LANG[key] || SERVICES_MOCK_BY_LANG.en;
-}
+async function apiFetch(path, { lang = 'en', revalidate = 60, tags = [] } = {}) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      'Accept-Language': lang,
+    },
+    next: { revalidate, tags },
+  });
 
-export async function fetchServicesDataFromApi(lang) {
-  const key = lang?.startsWith('ar') ? 'ar' : 'en';
-  const baseUrl = process.env.NEXT_PUBLIC_API_URL;
-
-  if (!baseUrl) {
-    return getLocalServicesData(key);
+  if (!res.ok) {
+    throw new Error(`API Error ${res.status}: ${path}`);
   }
+  return res.json();
+}
+
+export async function getServicesContent(lang = 'en') {
+  const safeLang = lang === 'ar' ? 'ar' : 'en';
+  const fallback = servicesMock[safeLang] || servicesMock.en;
+
+  if (USE_MOCKS) return fallback;
 
   try {
-    const res = await fetch(`${baseUrl}/services?lang=${key}`, {
-      next: { revalidate: 60 },
+    const json = await apiFetch(`/api/v1/services?lang=${safeLang}`, {
+      lang: safeLang,
+      tags: ['services'],
     });
+    const payload = json?.data ?? json;
 
-    if (!res.ok) return getLocalServicesData(key);
-    return res.json();
-  } catch {
-    return getLocalServicesData(key);
+    return {
+      ...fallback,
+      ...payload,
+      categories:
+        Array.isArray(payload?.categories) && payload.categories.length > 0
+          ? payload.categories
+          : fallback.categories,
+      kpis:
+        Array.isArray(payload?.kpis) && payload.kpis.length > 0
+          ? payload.kpis
+          : fallback.kpis,
+      items:
+        Array.isArray(payload?.items) && payload.items.length > 0
+          ? payload.items
+          : fallback.items,
+    };
+  } catch (err) {
+    console.warn('[services.service] Falling back to mock data:', err.message);
+    return fallback;
   }
 }
+
+export default getServicesContent;
