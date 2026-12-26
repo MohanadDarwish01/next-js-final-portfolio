@@ -205,9 +205,9 @@ export function FeaturedProjectsSwiper({
                                     <div className="mt-3.5 grid grid-cols-1 gap-3.5 rounded-xl border border-white/10 bg-black/40 p-3 sm:grid-cols-12">
                                         <div className="sm:col-span-5">
                                             <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-white/10 bg-[#0b0d0a] sm:aspect-[16/9]">
-                                                {slide.cover && (
+                                                {(slide.cover || slide.image || slide.coverImage) && (
                                                     <img
-                                                        src={slide.cover}
+                                                        src={slide.cover || slide.image || slide.coverImage}
                                                         alt={slide.title}
                                                         className="h-full w-full object-cover"
                                                         draggable={false}
@@ -238,18 +238,29 @@ export function FeaturedProjectsSwiper({
                                                     </div>
                                                 )}
 
-                                                {Array.isArray(slide.metrics) && slide.metrics.length > 0 && (
-                                                    <div className="mt-2 flex flex-wrap gap-1.5">
-                                                        {slide.metrics.slice(0, 3).map((m) => (
-                                                            <span
-                                                                key={m}
-                                                                className="rounded-full border border-[#b6f04a]/30 bg-[#b6f04a]/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#b6f04a]"
-                                                            >
-                                                                {m}
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                )}
+                                                {(() => {
+                                                    const metricPills =
+                                                        Array.isArray(slide.metrics) && slide.metrics.length > 0
+                                                            ? slide.metrics
+                                                            : Array.isArray(slide.stats) && slide.stats.length > 0
+                                                                ? slide.stats.map((s) =>
+                                                                    typeof s === 'string' ? s : `${s.value} ${s.label}`
+                                                                )
+                                                                : [];
+
+                                                    return metricPills.length > 0 ? (
+                                                        <div className="mt-2 flex flex-wrap gap-1.5">
+                                                            {metricPills.slice(0, 3).map((m) => (
+                                                                <span
+                                                                    key={m}
+                                                                    className="rounded-full border border-[#b6f04a]/30 bg-[#b6f04a]/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#b6f04a]"
+                                                                >
+                                                                    {m}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    ) : null;
+                                                })()}
                                             </div>
                                         </div>
                                     </div>

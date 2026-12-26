@@ -1,7 +1,96 @@
-import { projectsMock } from '../data/projects.mock';
+// import { projectsMock } from '../data/projects.mock';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
+import { projectsMock } from "../data/projects.mock";
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
 const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== 'false' || !API_BASE;
+
+/**
+ * Normalize a single project item from either mock data or a backend API
+ * (supports camelCase and snake_case fields, and `image` / `cover` / `coverImage`).
+ */
+export function normalizeProjectItem(item) {
+    if (!item || typeof item !== 'object') return null;
+
+    const image =
+        item.image ||
+        item.cover ||
+        item.coverImage ||
+        item.cover_image ||
+        null;
+
+    const liveUrl =
+        item.liveUrl ||
+        item.live_url ||
+        (typeof item.liveDemo === 'string' ? item.liveDemo : null) ||
+        (typeof item.live_demo === 'string' ? item.live_demo : null);
+
+    const repoUrl = item.repoUrl || item.repo_url || null;
+
+    return {
+        ...item,
+        image,
+        cover: item.cover || image,
+        coverImage: item.coverImage || image,
+        categoryLabel:
+            item.categoryLabel || item.category_label || item.category || '',
+        liveDemo: Boolean(item.liveDemo ?? item.live_demo ?? liveUrl),
+        liveUrl,
+        repoUrl,
+        tags: Array.isArray(item.tags) ? item.tags : [],
+        stats: Array.isArray(item.stats) ? item.stats : [],
+        featured: Boolean(item.featured),
+        year: item.year != null ? String(item.year) : '',
+    };
+}
+
+/**
+ * Normalize the full projects payload and merge safely with mock defaults.
+ */
+function normalizeProjectsPayload(payload, fallback) {
+    const rawItems = Array.isArray(payload?.items) ? payload.items : [];
+
+    return {
+        ...fallback,
+        ...payload,
+        featuredEyebrow:
+            payload?.featuredEyebrow ||
+            payload?.featured_eyebrow ||
+            payload?.eyebrow ||
+            fallback.featuredEyebrow,
+        featuredHeading:
+            payload?.featuredHeading ||
+            payload?.featured_heading ||
+            payload?.heading ||
+            fallback.featuredHeading,
+        featuredSubtitle:
+            payload?.featuredSubtitle ||
+            payload?.featured_subtitle ||
+            fallback.featuredSubtitle,
+        archiveEyebrow:
+            payload?.archiveEyebrow ||
+            payload?.archive_eyebrow ||
+            fallback.archiveEyebrow,
+        archiveHeading:
+            payload?.archiveHeading ||
+            payload?.archive_heading ||
+            fallback.archiveHeading,
+        searchPlaceholder:
+            payload?.searchPlaceholder ||
+            payload?.search_placeholder ||
+            fallback.searchPlaceholder,
+        categories:
+            Array.isArray(payload?.categories) && payload.categories.length > 0
+                ? payload.categories
+                : fallback.categories,
+        kpis:
+            Array.isArray(payload?.kpis) && payload.kpis.length > 0
+                ? payload.kpis
+                : fallback.kpis,
+        items: rawItems.map(normalizeProjectItem).filter(Boolean),
+        meta: payload?.meta ?? null,
+    };
+}
 
 /**
  * Helper to build clean query strings without empty/default values
@@ -53,7 +142,7 @@ export async function getProjectsContent(lang = 'en', filters = {}) {
     const fallback = projectsMock[safeLang];
 
     if (USE_MOCKS) {
-        return fallback;
+        return normalizeProjectsPayload(fallback, fallback);
     }
 
     try {
@@ -63,6 +152,7 @@ export async function getProjectsContent(lang = 'en', filters = {}) {
             q: filters.q,
             year: filters.year,
             live: filters.live ? 1 : undefined,
+            featured: filters.featured ? 1 : undefined,
             sort: filters.sort,
             page: filters.page,
             per_page: filters.perPage,
@@ -74,25 +164,10 @@ export async function getProjectsContent(lang = 'en', filters = {}) {
         });
 
         const payload = json?.data ?? json;
-
-        // Safely merge with mock defaults so missing fields never break UI
-        return {
-            ...fallback,
-            ...payload,
-            categories:
-                Array.isArray(payload?.categories) && payload.categories.length > 0
-                    ? payload.categories
-                    : fallback.categories,
-            kpis:
-                Array.isArray(payload?.kpis) && payload.kpis.length > 0
-                    ? payload.kpis
-                    : fallback.kpis,
-            items: Array.isArray(payload?.items) ? payload.items : [],
-            meta: payload?.meta ?? null,
-        };
+        return normalizeProjectsPayload(payload, fallback);
     } catch (err) {
         console.warn('[projects.service] Falling back to mock data:', err.message);
-        return fallback;
+        return normalizeProjectsPayload(fallback, fallback);
     }
 }
 
@@ -104,15 +179,19 @@ export async function getProjectBySlug(slug, lang = 'en') {
     const safeLang = lang === 'ar' ? 'ar' : 'en';
     const list = projectsMock[safeLang]?.items ?? [];
 
-    if (USE_MOCKS) {
+    const resolveFromMock = () => {
         const index = list.findIndex((item) => item.slug === slug);
         if (index === -1) return { project: null, prev: null, next: null };
 
         return {
-            project: list[index],
-            prev: index > 0 ? list[index - 1] : list[list.length - 1],
-            next: index < list.length - 1 ? list[index + 1] : list[0],
+            project: normalizeProjectItem(list[index]),
+            prev: normalizeProjectItem(index > 0 ? list[index - 1] : list[list.length - 1]),
+            next: normalizeProjectItem(index < list.length - 1 ? list[index + 1] : list[0]),
         };
+    };
+
+    if (USE_MOCKS) {
+        return resolveFromMock();
     }
 
     try {
@@ -121,15 +200,20 @@ export async function getProjectBySlug(slug, lang = 'en') {
             { lang: safeLang, tags: ['projects', `project-${slug}`] }
         );
         const data = json?.data ?? json;
+        const rawProject = data?.project ?? (data?.slug ? data : null);
+
+        if (!rawProject) {
+            return resolveFromMock();
+        }
 
         return {
-            project: data?.project ?? data ?? null,
-            prev: data?.prev ?? null,
-            next: data?.next ?? null,
+            project: normalizeProjectItem(rawProject),
+            prev: normalizeProjectItem(data?.prev ?? null),
+            next: normalizeProjectItem(data?.next ?? null),
         };
     } catch (err) {
-        console.warn(`[projects.service] Failed to fetch "${slug}":`, err.message);
-        return { project: null, prev: null, next: null };
+        console.warn(`[projects.service] Falling back to mock for "${slug}":`, err.message);
+        return resolveFromMock();
     }
 }
 

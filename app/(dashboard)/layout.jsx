@@ -1,4 +1,4 @@
-import '@/components/dashboard/dashboard.css';
+import '../styles/dashboard.css';
 import DashboardProviders from '@/components/dashboard/DashboardProviders';
 
 export const metadata = {

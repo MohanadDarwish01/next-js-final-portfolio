@@ -5,6 +5,8 @@ import { ArrowUpRight, Globe } from 'lucide-react';
 
 export function ProjectCard({ project, viewMode = 'grid', isRtl = false }) {
     const isList = viewMode === 'list';
+    const coverSrc = project?.cover || project?.image || project?.coverImage;
+    const hasLiveDemo = Boolean(project?.liveDemo || project?.liveUrl);
 
     return (
         <Link
@@ -19,15 +21,15 @@ export function ProjectCard({ project, viewMode = 'grid', isRtl = false }) {
                         : 'aspect-[16/10] w-full'
                     }`}
             >
-                {project.cover && (
+                {coverSrc && (
                     <img
-                        src={project.cover}
+                        src={coverSrc}
                         alt={project.title}
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                 )}
 
-                {project.liveDemo && (
+                {hasLiveDemo && (
                     <span
                         className={`absolute end-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#b6f04a] font-mono font-bold text-[#0a0c0a] shadow-md sm:end-3 sm:top-3 ${isList
                                 ? 'px-1.5 py-0.5 text-[8px] sm:px-2.5 sm:py-1 sm:text-[10px]'

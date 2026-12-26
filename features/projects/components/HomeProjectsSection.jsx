@@ -10,8 +10,16 @@ export function HomeProjectsSection({ data = null, isRtl = false }) {
     const fallback = isRtl ? projectsMock.ar : projectsMock.en;
     const content = data ?? fallback;
 
-    const eyebrow = content?.featuredEyebrow || fallback.featuredEyebrow;
-    const heading = content?.featuredHeading || fallback.featuredHeading;
+    const eyebrow =
+        content?.featuredEyebrow ||
+        content?.eyebrow ||
+        fallback.featuredEyebrow ||
+        fallback.eyebrow;
+    const heading =
+        content?.featuredHeading ||
+        content?.heading ||
+        fallback.featuredHeading ||
+        fallback.heading;
 
     // Show featured items first, falling back to first 6 projects
     const items = Array.isArray(content?.items) ? content.items : fallback.items;
@@ -48,7 +56,7 @@ export function HomeProjectsSection({ data = null, isRtl = false }) {
                 </div>
 
                 {/* Reused Swiper */}
-                <PortfolioSwiper items={homeProjects} isRtl={isRtl} />
+                <PortfolioSwiper items={homeProjects} lang={isRtl ? 'ar' : 'en'} />
             </div>
         </section>
     );

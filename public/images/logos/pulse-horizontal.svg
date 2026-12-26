@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" fill="none">
+  <rect x="8" y="14" width="72" height="72" rx="18" fill="#0A0C0A"/>
+  <path d="M22 52h12l7-18 9 32 7-14h11" stroke="#A8FF35" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="98" y="62" fill="#0A0C0A" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="44" font-weight="800" letter-spacing="-1.5">Pulse</text>
+  <text x="218" y="62" fill="#0A0C0A" fill-opacity="0.7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" letter-spacing="2">COMMERCE</text>
+</svg>
