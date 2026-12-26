@@ -57,8 +57,8 @@ export function ArchiveFilterDock({
                         type="button"
                         onClick={() => setMobileOpen((v) => !v)}
                         className={`relative inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium sm:hidden ${mobileOpen || activeFilterCount > 0 || activeCategory !== 'all'
-                                ? 'border-[#b6f04a]/60 bg-[#b6f04a]/15 text-[#b6f04a]'
-                                : 'border-white/10 bg-black/45 text-zinc-300'
+                            ? 'border-[#b6f04a]/60 bg-[#b6f04a]/15 text-[#b6f04a]'
+                            : 'border-white/10 bg-black/45 text-zinc-300'
                             }`}
                     >
                         {mobileOpen ? <X className="h-4 w-4" /> : <SlidersHorizontal className="h-4 w-4" />}
@@ -85,14 +85,16 @@ export function ArchiveFilterDock({
                         className={`mt-3 items-center gap-2 overflow-x-auto border-t border-white/[0.07] pt-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${mobileOpen ? 'flex' : 'hidden sm:flex'
                             }`}
                     >
-                        {categories.map((cat) => {
-                            const isActive = activeCategory === cat.id;
-                            const count = categoryCounts?.[cat.id];
+                        {categories.map((cat, idx) => {
+                            const catKey = cat.id ?? cat.value ?? cat.slug ?? `${cat.label}-${idx}`;
+                            const isActive = activeCategory === catKey;
+                            const count = categoryCounts?.[catKey];
+
                             return (
                                 <button
-                                    key={cat.id}
+                                    key={catKey}
                                     type="button"
-                                    onClick={() => onCategoryChange(cat.id)}
+                                    onClick={() => onCategoryChange(catKey)}
                                     className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[11px] font-medium transition-all ${isActive
                                             ? 'border-[#b6f04a] bg-[#b6f04a] text-[#0a0c0a]'
                                             : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
@@ -100,13 +102,17 @@ export function ArchiveFilterDock({
                                 >
                                     <span>{cat.label}</span>
                                     {count !== undefined && (
-                                        <span className={`font-mono text-[10px] tabular-nums ${isActive ? 'text-[#0a0c0a]/75' : 'text-zinc-500'}`}>
+                                        <span
+                                            className={`font-mono text-[10px] tabular-nums ${isActive ? 'text-[#0a0c0a]/75' : 'text-zinc-500'
+                                                }`}
+                                        >
                                             {count}
                                         </span>
                                     )}
                                 </button>
                             );
                         })}
+
                     </div>
                 )}
             </div>

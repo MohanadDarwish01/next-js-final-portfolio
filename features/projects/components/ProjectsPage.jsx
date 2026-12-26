@@ -6,7 +6,8 @@ import { FeaturedProjectsSwiper } from './FeaturedProjectsSwiper';
 import { ProjectsArchiveSection } from './ProjectsArchiveSection';
 
 export function ProjectsPage({ data = null, isRtl = false }) {
-    const content = data ?? (isRtl ? projectsMock.ar : projectsMock.en);
+    const fallback = isRtl ? projectsMock.ar : projectsMock.en;
+    const content = data ?? fallback;
 
     return (
         <main
@@ -31,21 +32,21 @@ export function ProjectsPage({ data = null, isRtl = false }) {
             </div>
 
             <FeaturedProjectsSwiper
-                eyebrow={content.featuredEyebrow}
-                heading={content.featuredHeading}
-                subtitle={content.featuredSubtitle}
-                items={content.items}
-                kpis={content.kpis}
+                eyebrow={content.featuredEyebrow || content.eyebrow || fallback.featuredEyebrow}
+                heading={content.featuredHeading || content.heading || fallback.featuredHeading}
+                subtitle={content.featuredSubtitle || fallback.featuredSubtitle}
+                items={content.items ?? fallback.items}
+                kpis={content.kpis ?? fallback.kpis}
                 isRtl={isRtl}
             />
 
             <Suspense fallback={null}>
                 <ProjectsArchiveSection
-                    eyebrow={content.archiveEyebrow}
-                    heading={content.archiveHeading}
-                    searchPlaceholder={content.searchPlaceholder}
-                    categories={content.categories}
-                    items={content.items}
+                    eyebrow={content.archiveEyebrow || fallback.archiveEyebrow}
+                    heading={content.archiveHeading || fallback.archiveHeading}
+                    searchPlaceholder={content.searchPlaceholder || fallback.searchPlaceholder}
+                    categories={content.categories ?? fallback.categories}
+                    items={content.items ?? fallback.items}
                     isRtl={isRtl}
                 />
             </Suspense>

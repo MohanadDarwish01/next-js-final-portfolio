@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import CenteredCarousel from '@/components/common/CenteredCarousel';
 import ProjectCard from './ProjectCard';
+import { useEffect } from 'react';
 
 
 export default function PortfolioSwiper({
