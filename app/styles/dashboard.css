@@ -1,33 +1,144 @@
 /* Isolated Studio Dashboard Theme — strictly scoped to [data-dashboard-theme="studio"] */
 [data-dashboard-theme='studio'] {
+  /* Core Surfaces */
   --studio-bg: #080a08;
-  --studio-surface: #0f130f;
-  --studio-surface-elevated: #141914;
+  --studio-surface: #101410;
+  --studio-surface-elevated: #161b16;
+  --studio-surface-elevated-hover: #1e241e;
+  --studio-surface-input: #0b0e0b;
+
+  /* Borders */
   --studio-border: rgba(255, 255, 255, 0.08);
-  --studio-border-strong: rgba(182, 240, 74, 0.35);
-  --studio-accent: #b6f04a;
-  --studio-accent-soft: rgba(182, 240, 74, 0.12);
-  --studio-text: #f4f7f4;
-  --studio-muted: #98a398;
+  --studio-border-control: rgba(255, 255, 255, 0.1);
+  --studio-border-hover: rgba(255, 255, 255, 0.18);
+  --studio-border-dashed: rgba(255, 255, 255, 0.15);
+  --studio-border-strong: rgba(168, 255, 53, 0.4);
+
+  /* Brand Accent (Electric Lime) */
+  --studio-accent: #a8ff35;
+  --studio-accent-hover: #b8ff57;
+  --studio-accent-soft: rgba(168, 255, 53, 0.12);
+  --studio-accent-disabled: rgba(168, 255, 53, 0.4);
+  --studio-accent-ink: #080a08;
+  --studio-accent-ink-disabled: rgba(8, 10, 8, 0.6);
+
+  /* Text Hierarchy */
+  --studio-text: #ffffff;
+  --studio-text-secondary: #d4d8d4;
+  --studio-muted: #8e958e;
+  --studio-disabled: #5e655e;
+
+  /* Interactive Neutrals */
+  --studio-ghost-hover: rgba(255, 255, 255, 0.06);
+  --studio-neutral-soft: rgba(255, 255, 255, 0.04);
+
+  /* Semantic Status */
+  --studio-success: #a8ff35;
+  --studio-success-soft: rgba(168, 255, 53, 0.12);
+  --studio-success-border: rgba(168, 255, 53, 0.35);
+
+  --studio-warning: #f5b942;
+  --studio-warning-soft: rgba(245, 185, 66, 0.12);
+  --studio-warning-border: rgba(245, 185, 66, 0.35);
+
+  --studio-danger: #f87171;
+  --studio-danger-soft: rgba(248, 113, 113, 0.12);
+  --studio-danger-soft-hover: rgba(248, 113, 113, 0.2);
+  --studio-danger-border: rgba(248, 113, 113, 0.35);
+  --studio-danger-border-strong: rgba(248, 113, 113, 0.6);
+
+  --studio-info: #60a5fa;
+  --studio-info-soft: rgba(96, 165, 250, 0.12);
+  --studio-info-border: rgba(96, 165, 250, 0.35);
+
+  /* Focus & Skeleton */
+  --studio-focus-ring: rgba(168, 255, 53, 0.55);
+  --studio-focus-accent-ring: rgba(168, 255, 53, 0.15);
+  --studio-focus-danger-ring: rgba(248, 113, 113, 0.2);
+  --studio-skeleton-bg: rgba(255, 255, 255, 0.06);
+
+  /* Radii & Spacing */
+  --studio-radius-card: 0.75rem; /* 12px */
+  --studio-radius-control: 0.5rem; /* 8px */
 
   background-color: var(--studio-bg);
   color: var(--studio-text);
   min-height: 100vh;
 }
 
+/* Subtle workspace grid background (preserved utility name) */
 [data-dashboard-theme='studio'] .studio-grid-bg {
+  background-color: var(--studio-bg);
   background-image:
-    linear-gradient(to right, rgba(182, 240, 74, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(182, 240, 74, 0.035) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 
+/* Standard dashboard card surface (preserved utility name) */
 [data-dashboard-theme='studio'] .studio-card {
-  background: linear-gradient(
-    180deg,
-    rgba(20, 25, 20, 0.92) 0%,
-    rgba(13, 17, 13, 0.96) 100%
-  );
+  background-color: var(--studio-surface);
   border: 1px solid var(--studio-border);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  border-radius: var(--studio-radius-card);
+  transition: border-color 160ms ease;
+}
+
+[data-dashboard-theme='studio'] .studio-card:hover {
+  border-color: var(--studio-border-hover);
+}
+
+/* Subtle focus ring helper */
+[data-dashboard-theme='studio'] .studio-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--studio-bg), 0 0 0 4px var(--studio-focus-ring);
+}
+
+/* Compact dark scrollbars inside dashboard only */
+[data-dashboard-theme='studio'] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+[data-dashboard-theme='studio'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-dashboard-theme='studio'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+[data-dashboard-theme='studio'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Shimmer skeleton animation */
+@keyframes studio-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+[data-dashboard-theme='studio'] .studio-skeleton {
+  background: var(--studio-skeleton-bg);
+  animation: studio-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dashboard-theme='studio'] .studio-skeleton {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dashboard-theme='studio'] .studio-skeleton {
+    animation: none;
+    opacity: 0.65;
+  }
 }

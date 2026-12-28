@@ -7,61 +7,97 @@ import {
   ArrowLeft,
   ArrowRight,
   Edit3,
-  LayoutGrid,
-  List,
+  FolderKanban,
+  ImageOff,
+  Layers,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   useAdminProjectCategories,
   useAdminProjects,
   useDeleteProject,
   useReorderProjects,
+  useSiteSettings,
   useToggleProjectFeatured,
 } from '@/lib/dashboard-api/hooks';
 import { useDashboardLocale } from './i18n';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
+import {
+  Badge,
+  Button,
+  Card,
+  Dropdown,
+  EmptyState,
+  ErrorState,
+  FilterPill,
+  Input,
+  ViewModeSwitcher,
+} from './ui';
 
-const TEMPLATES = [
-  { id: 'all', label: 'All Templates' },
-  { id: 'case_study', label: 'Case Study' },
-  { id: 'photoshoot', label: 'Photoshoot' },
-  { id: 'social_media', label: 'Social Media' },
-  { id: 'branding', label: 'Branding' },
-];
+const TEMPLATE_KEYS = ['case_study', 'photoshoot', 'social_media', 'branding'];
 
-const HOME_SWIPER_CAP = 6;
+function getProjectThumbnailUrl(project) {
+  const url = project?.thumbnail?.url;
+  return typeof url === 'string' && url.trim() ? url.trim() : null;
+}
 
-function LocaleBadges({ project }) {
+function ProjectThumbnail({
+  src,
+  alt = '',
+  className = '',
+  iconClassName = 'h-6 w-6',
+}) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  const isFailed = !src || failedSrc === src;
+
+  if (isFailed) {
+    return (
+      <div
+        aria-hidden="true"
+        className={`flex items-center justify-center bg-[var(--studio-surface-input)] text-[var(--studio-muted)] ${className}`}
+      >
+        <ImageOff className={`opacity-50 ${iconClassName}`} />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span
-        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
-          project.has_en
-            ? 'border-[#b6f04a]/35 bg-[#b6f04a]/10 text-[#b6f04a]'
-            : 'border-amber-400/35 bg-amber-500/10 text-amber-300'
-        }`}
-      >
-        {project.has_en ? 'EN ✓' : 'EN Pending'}
-      </span>
-      <span
-        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
-          project.has_ar
-            ? 'border-[#b6f04a]/35 bg-[#b6f04a]/10 text-[#b6f04a]'
-            : 'border-amber-400/35 bg-amber-500/10 text-amber-300'
-        }`}
-      >
-        {project.has_ar ? 'AR ✓' : 'AR Pending'}
-      </span>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailedSrc(src)}
+      className={`object-cover ${className}`}
+    />
+  );
+}
+
+function LocaleBadges({ project, t, wrap = true }) {
+  return (
+    <div
+      className={`flex items-center gap-1.5 ${
+        wrap ? 'flex-wrap' : 'flex-nowrap'
+      }`}
+    >
+      <Badge variant={project.has_en ? 'lime' : 'warning'} mono>
+        {project.has_en ? t.projects.enReady : t.projects.enPending}
+      </Badge>
+      <Badge variant={project.has_ar ? 'lime' : 'warning'} mono>
+        {project.has_ar ? t.projects.arReady : t.projects.arPending}
+      </Badge>
     </div>
   );
 }
 
 export default function ProjectsManagerClient() {
-  const { lang } = useDashboardLocale();
+  const { lang, t } = useDashboardLocale();
   const [viewMode, setViewMode] = useState('grid');
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('all');
@@ -69,19 +105,70 @@ export default function ProjectsManagerClient() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
 
-  const { data: projectsRes, isLoading, isError, error } = useAdminProjects();
-  const { data: categoriesRes } = useAdminProjectCategories();
+  const {
+    data: projectsRes,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useAdminProjects();
+  const {
+    data: categoriesRes,
+    isLoading: categoriesLoading,
+    isError: categoriesError,
+    refetch: refetchCategories,
+  } = useAdminProjectCategories();
+  const { data: settingsRes } = useSiteSettings();
   const toggleFeatured = useToggleProjectFeatured();
   const reorderProjects = useReorderProjects();
   const deleteProject = useDeleteProject();
 
-  const projects = useMemo(() => projectsRes?.data || [], [projectsRes]);
-  const categories = useMemo(() => categoriesRes?.data || [], [categoriesRes]);
+  const isMutating =
+    toggleFeatured.isPending ||
+    reorderProjects.isPending ||
+    deleteProject.isPending;
+
+  const hasLoadedProjects = Array.isArray(projectsRes?.data);
+  const projects = useMemo(
+    () => (hasLoadedProjects ? projectsRes.data : []),
+    [hasLoadedProjects, projectsRes]
+  );
+
+  const totalFromMeta =
+    typeof projectsRes?.meta?.total === 'number' &&
+    Number.isFinite(projectsRes.meta.total)
+      ? projectsRes.meta.total
+      : null;
+
+  const isCompleteDataset =
+    hasLoadedProjects &&
+    (totalFromMeta === null || projects.length >= totalFromMeta) &&
+    (!projectsRes?.meta?.last_page || projectsRes.meta.last_page <= 1);
+
+  const categories = useMemo(
+    () => (Array.isArray(categoriesRes?.data) ? categoriesRes.data : []),
+    [categoriesRes]
+  );
+
+  const categoryMap = useMemo(() => {
+    const map = new Map();
+    categories.forEach((cat) => {
+      map.set(String(cat.id), cat.label?.[lang] || cat.label?.en || cat.slug);
+    });
+    return map;
+  }, [categories, lang]);
+
+  const rawCap = settingsRes?.data?.home_swiper_cap;
+  const swiperCap =
+    typeof rawCap === 'number' && Number.isFinite(rawCap) && rawCap > 0
+      ? rawCap
+      : null;
 
   const featuredProjects = useMemo(
     () =>
       projects
-        .filter((p) => p.featured)
+        .filter((p) => Boolean(p.featured))
         .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
     [projects]
   );
@@ -95,7 +182,10 @@ export default function ProjectsManagerClient() {
       ) {
         return false;
       }
-      if (template !== 'all' && (project.template_type || 'case_study') !== template) {
+      if (
+        template !== 'all' &&
+        (project.template_type || 'case_study') !== template
+      ) {
         return false;
       }
       if (!q) return true;
@@ -113,20 +203,49 @@ export default function ProjectsManagerClient() {
     });
   }, [projects, categoryId, template, search]);
 
+  const hasActiveFilters =
+    Boolean(search.trim()) || categoryId !== 'all' || template !== 'all';
+
+  const getTemplateLabel = (tpl) =>
+    t.projects.templates?.[tpl || 'case_study'] || tpl || 'case_study';
+
+  const templateOptions = useMemo(
+    () => [
+      { value: 'all', label: t.projects.allTemplates },
+      ...TEMPLATE_KEYS.map((key) => ({
+        value: key,
+        label: t.projects.templates?.[key] || key,
+      })),
+    ],
+    [t]
+  );
+
+  const clearFilters = () => {
+    setSearch('');
+    setCategoryId('all');
+    setTemplate('all');
+  };
+
   const handleToggleFeatured = async (project) => {
+    if (isMutating) return;
     try {
       await toggleFeatured.mutateAsync(project.id);
       toast.success(
         project.featured
-          ? 'Removed from Home Swiper.'
-          : 'Added to Home Swiper Spotlight.'
+          ? t.projects.toasts.removedFeatured
+          : t.projects.toasts.addedFeatured
       );
     } catch (err) {
-      toast.error(err?.errors?.featured?.[0] || err?.message || 'Update failed.');
+      toast.error(
+        err?.errors?.featured?.[0] ||
+          err?.message ||
+          t.projects.toasts.featuredError
+      );
     }
   };
 
   const handleMoveSpotlight = async (index, direction) => {
+    if (isMutating || !isCompleteDataset) return;
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= featuredProjects.length) return;
 
@@ -134,392 +253,710 @@ export default function ProjectsManagerClient() {
     const [moved] = reorderedFeatured.splice(index, 1);
     reorderedFeatured.splice(targetIdx, 0, moved);
 
+    const featuredIds = reorderedFeatured.map((p) => p.id);
     const nonFeaturedIds = projects
       .filter((p) => !p.featured)
       .map((p) => p.id);
-    const fullIds = [...reorderedFeatured.map((p) => p.id), ...nonFeaturedIds];
+    const fullIds = Array.from(new Set([...featuredIds, ...nonFeaturedIds]));
+
+    if (fullIds.length !== projects.length) return;
 
     try {
       await reorderProjects.mutateAsync(fullIds);
-      toast.success('Spotlight order updated.');
+      toast.success(t.projects.toasts.orderUpdated);
     } catch (err) {
-      toast.error(err?.message || 'Unable to reorder projects.');
+      toast.error(err?.message || t.projects.toasts.orderError);
     }
   };
 
   const handleDelete = (project) => {
+    if (isMutating) return;
     setDeleteError(null);
     setDeleteTarget(project);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isMutating) return;
     setDeleteError(null);
     try {
       await deleteProject.mutateAsync(deleteTarget.id);
-      toast.success('Project deleted.');
+      toast.success(t.projects.toasts.deleted);
       setDeleteTarget(null);
     } catch (err) {
-      const msg = err?.message || 'Delete failed.';
+      const msg = err?.message || t.projects.toasts.deleteError;
       setDeleteError(msg);
       toast.error(msg);
     }
   };
 
+  const swiperPercent = swiperCap
+    ? Math.min(100, Math.round((featuredProjects.length / swiperCap) * 100))
+    : null;
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-            Projects Manager
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Curate your Homepage Spotlight Swiper, adaptive templates, and bilingual case studies.
+    <div className="min-w-0 space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-black tracking-tight text-[var(--studio-text)] sm:text-3xl">
+              {t.projects.title}
+            </h1>
+            {hasLoadedProjects && (
+              <Badge variant="neutral" mono>
+                {projects.length} {t.projects.totalProjects}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-[var(--studio-muted)]">
+            {t.projects.subtitle}
           </p>
         </div>
 
-        <Link
-          href="/dashboard/projects/new"
-          className="inline-flex items-center gap-2 rounded-xl bg-[#b6f04a] px-4 py-2.5 text-xs font-bold text-[#080a08] shadow-[0_0_24px_-6px_rgba(182,240,74,0.85)] transition hover:bg-[#c8f76c]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>New Project</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isFetching && !isLoading && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--studio-muted)]"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className="h-3 w-3 animate-spin text-[var(--studio-accent)] motion-reduce:animate-none"
+              />
+              {t.projects.refreshing}
+            </span>
+          )}
+
+          <Link
+            href="/dashboard/projects/new"
+            className="studio-focus-ring inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--studio-accent)] px-4 text-xs font-bold text-[var(--studio-accent-ink)] transition-colors hover:bg-[var(--studio-accent-hover)] sm:text-sm"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{t.projects.newProject}</span>
+          </Link>
+        </div>
       </div>
 
+      {/* API Error Banner */}
       {isError && (
-        <div className="studio-card rounded-2xl border-rose-500/35 p-4 text-xs text-rose-200">
-          {error?.message || 'Unable to load projects.'}
-        </div>
+        <ErrorState
+          title={t.projects.loadErrorTitle}
+          message={error?.message || t.projects.loadErrorMessage}
+          onRetry={() => refetch()}
+          retryLabel={t.projects.retry}
+        />
       )}
 
-      {/* Homepage Spotlight Swiper Strip */}
-      <section className="studio-card rounded-2xl p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[#b6f04a]" />
-            <h2 className="text-sm font-bold text-white">
-              Homepage Spotlight Swiper
-            </h2>
-          </div>
-          <span
-            className={`rounded-full border px-3 py-0.5 font-mono text-xs font-bold ${
-              featuredProjects.length >= HOME_SWIPER_CAP
-                ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
-                : 'border-[#b6f04a]/40 bg-[#b6f04a]/10 text-[#b6f04a]'
-            }`}
-          >
-            {featuredProjects.length} / {HOME_SWIPER_CAP} slots
-          </span>
-        </div>
+      {/* CMS Featured Projects Strip */}
+      {hasLoadedProjects && (
+        <Card className="p-5">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Sparkles
+                  className="h-4 w-4 shrink-0 text-[var(--studio-accent)]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-bold text-[var(--studio-text)]">
+                  {t.projects.featuredTitle}
+                </h2>
+              </div>
+              <p className="mt-1 text-xs text-[var(--studio-muted)]">
+                {t.projects.featuredNote}
+              </p>
+            </div>
 
-        {featuredProjects.length === 0 ? (
-          <p className="text-xs text-zinc-500">
-            No featured projects selected. Star any project below to pin it to the homepage swiper.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {featuredProjects.map((project, idx) => (
-              <div
-                key={project.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#b6f04a]/25 bg-[#0a0b09]/90 p-3"
+            <div className="flex flex-col items-end gap-1.5">
+              <Badge
+                variant={
+                  swiperCap && featuredProjects.length >= swiperCap
+                    ? 'warning'
+                    : 'lime'
+                }
+                mono
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold text-[#b6f04a]">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <p className="truncate text-xs font-semibold text-white">
-                      {project.title?.[lang] || project.title?.en}
-                    </p>
-                  </div>
-                  <p className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
-                    {project.template_type || 'case_study'}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={idx === 0 || reorderProjects.isPending}
-                    onClick={() => handleMoveSpotlight(idx, -1)}
-                    aria-label="Move earlier"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:border-[#b6f04a] hover:text-[#b6f04a] disabled:opacity-30"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      idx === featuredProjects.length - 1 ||
-                      reorderProjects.isPending
-                    }
-                    onClick={() => handleMoveSpotlight(idx, 1)}
-                    aria-label="Move later"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:border-[#b6f04a] hover:text-[#b6f04a] disabled:opacity-30"
-                  >
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFeatured(project)}
-                    aria-label="Remove from spotlight"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#b6f04a]/35 bg-[#b6f04a]/10 text-[#b6f04a] hover:bg-rose-500/15 hover:text-rose-300"
-                  >
-                    <Star className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Filter Bar */}
-      <div className="studio-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search projects (EN / AR / slug)..."
-            className="w-full rounded-xl border border-white/10 bg-[#0a0b09] py-2 ps-9 pe-3 text-xs text-white outline-none focus:border-[#b6f04a]"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            className="rounded-xl border border-white/10 bg-[#0a0b09] px-3 py-2 text-xs text-zinc-200 outline-none focus:border-[#b6f04a]"
-          >
-            <option value="all">All Categories</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.label?.[lang] || cat.label?.en || cat.slug}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={template}
-            onChange={(e) => setTemplate(e.target.value)}
-            className="rounded-xl border border-white/10 bg-[#0a0b09] px-3 py-2 text-xs text-zinc-200 outline-none focus:border-[#b6f04a]"
-          >
-            {TEMPLATES.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.label}
-              </option>
-            ))}
-          </select>
-
-          <div className="flex items-center rounded-xl border border-white/10 bg-[#0a0b09] p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              aria-label="Grid view"
-              className={`cursor-pointer rounded-lg p-1.5 ${
-                viewMode === 'grid'
-                  ? 'bg-[#b6f04a] text-[#080a08]'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              aria-label="Table view"
-              className={`cursor-pointer rounded-lg p-1.5 ${
-                viewMode === 'table'
-                  ? 'bg-[#b6f04a] text-[#080a08]'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Archive */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-44 animate-pulse rounded-2xl border border-white/8 bg-[#11130e]"
-            />
-          ))}
-        </div>
-      ) : filteredProjects.length === 0 ? (
-        <div className="studio-card rounded-2xl p-10 text-center text-sm text-zinc-400">
-          No projects match the current filters.
-        </div>
-      ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredProjects.map((project) => (
-            <article
-              key={project.id}
-              className="studio-card flex flex-col justify-between rounded-2xl p-5"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
-                    {project.template_type || 'case_study'}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                      project.is_published
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-zinc-700/40 text-zinc-400'
-                    }`}
-                  >
-                    {project.is_published ? 'Published' : 'Draft'}
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="text-base font-bold text-white">
-                    {project.title?.[lang] || project.title?.en}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 text-xs text-zinc-400">
-                    {project.description?.[lang] || project.description?.en}
-                  </p>
-                </div>
-
-                <LocaleBadges project={project} />
-              </div>
-
-              <div className="mt-5 flex items-center justify-between border-t border-white/8 pt-3">
-                <button
-                  type="button"
-                  onClick={() => handleToggleFeatured(project)}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                    project.featured
-                      ? 'border-[#b6f04a]/45 bg-[#b6f04a]/15 text-[#b6f04a]'
-                      : 'border-white/10 text-zinc-400 hover:border-[#b6f04a]/40 hover:text-white'
-                  }`}
+                {swiperCap
+                  ? `${featuredProjects.length} / ${swiperCap} ${t.projects.slotsLabel}`
+                  : `${featuredProjects.length} ${t.projects.featuredBadge}`}
+              </Badge>
+              {typeof swiperPercent === 'number' && (
+                <div
+                  role="progressbar"
+                  aria-valuenow={featuredProjects.length}
+                  aria-valuemin={0}
+                  aria-valuemax={swiperCap}
+                  aria-label={t.projects.featuredTitle}
+                  className="h-1 w-24 overflow-hidden rounded-full bg-[var(--studio-neutral-soft)]"
                 >
-                  <Star
-                    className={`h-3.5 w-3.5 ${project.featured ? 'fill-current' : ''}`}
+                  <div
+                    className="h-full rounded-full bg-[var(--studio-accent)] transition-all motion-reduce:transition-none"
+                    style={{ width: `${swiperPercent}%` }}
                   />
-                  <span>{project.featured ? 'Featured' : 'Feature'}</span>
-                </button>
-
-                <div className="flex items-center gap-1.5">
-                  <Link
-                    href={`/dashboard/projects/${project.id}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-[#b6f04a] hover:text-[#b6f04a]"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    <span>Edit</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(project)}
-                    aria-label="Delete project"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-400 hover:border-rose-400/50 hover:text-rose-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                 </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : (
-        <div className="studio-card overflow-x-auto rounded-2xl">
-          <table className="w-full text-start text-xs">
-            <thead className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-              <tr>
-                <th className="px-4 py-3 text-start">Project</th>
-                <th className="px-4 py-3 text-start">Template</th>
-                <th className="px-4 py-3 text-start">Locales</th>
-                <th className="px-4 py-3 text-start">Status</th>
-                <th className="px-4 py-3 text-end">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/8">
-              {filteredProjects.map((project) => (
-                <tr key={project.id} className="hover:bg-white/[0.02]">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-white">
-                      {project.title?.[lang] || project.title?.en}
-                    </p>
-                    <p className="font-mono text-[10px] text-zinc-500">
-                      /{project.slug}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-zinc-300">
-                    {project.template_type || 'case_study'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <LocaleBadges project={project} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
-                        project.is_published
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-zinc-700/40 text-zinc-400'
-                      }`}
-                    >
-                      {project.is_published ? 'Published' : 'Draft'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1.5">
+              )}
+            </div>
+          </div>
+
+          {featuredProjects.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-[var(--studio-border-dashed)] bg-[var(--studio-surface-input)]/50 px-4 py-3 text-xs text-[var(--studio-muted)]">
+              {t.projects.noFeatured}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {featuredProjects.map((project, idx) => {
+                const thumbUrl = getProjectThumbnailUrl(project);
+                const title =
+                  project.title?.[lang] || project.title?.en || project.slug;
+
+                return (
+                  <div
+                    key={project.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--studio-border-strong)]/60 bg-[var(--studio-surface-input)] p-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ProjectThumbnail
+                        src={thumbUrl}
+                        alt={title}
+                        className="h-10 w-14 shrink-0 overflow-hidden rounded-lg border border-[var(--studio-border)]"
+                        iconClassName="h-4 w-4"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            dir="ltr"
+                            className="font-mono text-[10px] font-bold text-[var(--studio-accent)]"
+                          >
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <p className="truncate text-xs font-semibold text-[var(--studio-text)]">
+                            {title}
+                          </p>
+                        </div>
+                        <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--studio-muted)]">
+                          {getTemplateLabel(project.template_type)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => handleToggleFeatured(project)}
-                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border ${
-                          project.featured
-                            ? 'border-[#b6f04a]/45 bg-[#b6f04a]/15 text-[#b6f04a]'
-                            : 'border-white/10 text-zinc-400'
-                        }`}
+                        disabled={idx === 0 || isMutating || !isCompleteDataset}
+                        onClick={() => handleMoveSpotlight(idx, -1)}
+                        aria-label={t.projects.moveEarlier}
+                        title={t.projects.moveEarlier}
+                        className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--studio-border-control)] text-[var(--studio-text-secondary)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] disabled:cursor-not-allowed disabled:opacity-30"
                       >
-                        <Star
-                          className={`h-3.5 w-3.5 ${project.featured ? 'fill-current' : ''}`}
+                        <ArrowLeft
+                          className="h-3.5 w-3.5 rtl:rotate-180"
+                          aria-hidden="true"
                         />
                       </button>
-                      <Link
-                        href={`/dashboard/projects/${project.id}`}
-                        className="rounded-lg border border-white/10 px-2.5 py-1 text-zinc-200 hover:border-[#b6f04a] hover:text-[#b6f04a]"
-                      >
-                        Edit
-                      </Link>
                       <button
                         type="button"
-                        onClick={() => handleDelete(project)}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-400 hover:border-rose-400/50 hover:text-rose-300"
+                        disabled={
+                          idx === featuredProjects.length - 1 ||
+                          isMutating ||
+                          !isCompleteDataset
+                        }
+                        onClick={() => handleMoveSpotlight(idx, 1)}
+                        aria-label={t.projects.moveLater}
+                        title={t.projects.moveLater}
+                        className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--studio-border-control)] text-[var(--studio-text-secondary)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] disabled:cursor-not-allowed disabled:opacity-30"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <ArrowRight
+                          className="h-3.5 w-3.5 rtl:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isMutating}
+                        aria-pressed={Boolean(project.featured)}
+                        onClick={() => handleToggleFeatured(project)}
+                        aria-label={t.projects.removeFeatured}
+                        title={t.projects.removeFeatured}
+                        className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--studio-border-strong)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)] transition-colors hover:border-[var(--studio-danger-border-strong)] hover:bg-[var(--studio-danger-soft)] hover:text-[var(--studio-danger)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Star
+                          className="h-3.5 w-3.5 fill-current"
+                          aria-hidden="true"
+                        />
                       </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Two-Row Public-Style Filter Dock */}
+      <div className="relative z-20 min-w-0 rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)]/95 p-3">
+        {/* Row 1: Search + Template Dropdown + Clear + View Mode Switcher */}
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div className="relative min-w-0 flex-1 basis-[200px]">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--studio-muted)]"
+            />
+            <Input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.projects.searchPlaceholder}
+              aria-label={t.projects.searchPlaceholder}
+              className="h-11 rounded-xl pe-9 ps-10 text-xs"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={t.projects.clearSearch}
+                className="studio-focus-ring absolute end-3 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-[var(--studio-muted)] transition-colors hover:text-[var(--studio-accent)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="w-full sm:w-48">
+            <Dropdown
+              value={template}
+              onChange={setTemplate}
+              options={templateOptions}
+              leftIcon={Layers}
+              placeholder={t.projects.allTemplates}
+              ariaLabel={t.projects.allTemplates}
+              emptyLabel={t.projects.noOptions}
+            />
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={X}
+                onClick={clearFilters}
+                className="h-11 rounded-xl border border-[var(--studio-border-control)] px-3.5 text-xs"
+              >
+                {t.projects.clearFilters}
+              </Button>
+            )}
+
+            <ViewModeSwitcher
+              value={viewMode}
+              onChange={setViewMode}
+              gridLabel={t.projects.gridView}
+              tableLabel={t.projects.tableView}
+            />
+          </div>
         </div>
+
+        {/* Row 2: Dynamic CMS Category Pills */}
+        <div className="mt-3 flex min-w-0 items-center gap-2 overflow-x-auto border-t border-[var(--studio-border)] pt-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {categoriesLoading && categories.length === 0 ? (
+            <>
+              <FilterPill
+                active={categoryId === 'all'}
+                onClick={() => setCategoryId('all')}
+              >
+                {t.projects.allProjects}
+              </FilterPill>
+              <div className="studio-skeleton h-7 w-20 shrink-0 rounded-full" />
+              <div className="studio-skeleton h-7 w-24 shrink-0 rounded-full" />
+              <div className="studio-skeleton h-7 w-20 shrink-0 rounded-full" />
+            </>
+          ) : categoriesError && categories.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--studio-danger)]">
+              <span>{t.projects.categoriesError}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => refetchCategories()}
+                className="h-7 px-2.5 text-[11px]"
+              >
+                {t.projects.retry}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <FilterPill
+                active={categoryId === 'all'}
+                onClick={() => setCategoryId('all')}
+              >
+                {t.projects.allProjects}
+              </FilterPill>
+
+              {categories.map((cat) => {
+                const idStr = String(cat.id);
+                const label = cat.label?.[lang] || cat.label?.en || cat.slug;
+                return (
+                  <FilterPill
+                    key={idStr}
+                    active={String(categoryId) === idStr}
+                    onClick={() => setCategoryId(idStr)}
+                  >
+                    {label}
+                  </FilterPill>
+                );
+              })}
+
+              {categoriesError && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => refetchCategories()}
+                  className="h-7 shrink-0 px-2.5 text-[11px] text-[var(--studio-danger)]"
+                >
+                  {t.projects.retry}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+
+        {hasLoadedProjects && hasActiveFilters && (
+          <p className="mt-2.5 text-xs text-[var(--studio-muted)]">
+            {t.projects.showingFiltered}{' '}
+            <span className="font-mono font-semibold text-[var(--studio-text)] tabular-nums">
+              {filteredProjects.length}
+            </span>{' '}
+            {t.projects.of}{' '}
+            <span className="font-mono font-semibold text-[var(--studio-text)] tabular-nums">
+              {projects.length}
+            </span>
+          </p>
+        )}
+      </div>
+
+      {/* Archive Content */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i} className="overflow-hidden">
+              <div className="studio-skeleton aspect-[16/10] w-full" />
+              <div className="space-y-2.5 p-4">
+                <div className="studio-skeleton h-4 w-2/3 rounded-md" />
+                <div className="studio-skeleton h-3 w-full rounded-md" />
+                <div className="studio-skeleton h-5 w-1/2 rounded-full" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : isError && !hasLoadedProjects ? null : projects.length === 0 ? (
+        <EmptyState
+          icon={FolderKanban}
+          title={t.projects.emptyTitle}
+          description={t.projects.emptyDescription}
+          action={
+            <Link
+              href="/dashboard/projects/new"
+              className="studio-focus-ring inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--studio-accent)] px-4 text-xs font-bold text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-hover)]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>{t.projects.newProject}</span>
+            </Link>
+          }
+        />
+      ) : filteredProjects.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title={t.projects.noMatchesTitle}
+          description={t.projects.noMatchesDescription}
+          action={
+            <Button variant="secondary" size="sm" leftIcon={X} onClick={clearFilters}>
+              {t.projects.clearFilters}
+            </Button>
+          }
+        />
+      ) : viewMode === 'grid' ? (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {filteredProjects.map((project) => {
+            const thumbUrl = getProjectThumbnailUrl(project);
+            const title =
+              project.title?.[lang] || project.title?.en || project.slug;
+            const description =
+              project.description?.[lang] || project.description?.en || '';
+            const categoryLabel = categoryMap.get(
+              String(project.project_category_id)
+            );
+
+            return (
+              <Card
+                key={project.id}
+                className="group flex min-w-0 flex-col overflow-hidden"
+              >
+                {/* 16:10 Image Stage */}
+                <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-[var(--studio-border)] bg-[var(--studio-surface-input)]">
+                  <ProjectThumbnail
+                    src={thumbUrl}
+                    alt={title}
+                    className="h-full w-full transition-transform duration-300 group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+                    iconClassName="h-8 w-8"
+                  />
+
+                  <div className="absolute start-3 top-3">
+                    <Badge
+                      variant={project.is_published ? 'lime' : 'neutral'}
+                      dot
+                      className="backdrop-blur-md"
+                    >
+                      {project.is_published
+                        ? t.projects.published
+                        : t.projects.draft}
+                    </Badge>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    aria-pressed={Boolean(project.featured)}
+                    onClick={() => handleToggleFeatured(project)}
+                    aria-label={
+                      project.featured
+                        ? t.projects.removeFeatured
+                        : t.projects.featureAction
+                    }
+                    title={
+                      project.featured
+                        ? t.projects.removeFeatured
+                        : t.projects.featureAction
+                    }
+                    className={`studio-focus-ring absolute end-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      project.featured
+                        ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
+                        : 'border-[var(--studio-border-control)] bg-[var(--studio-bg)]/75 text-[var(--studio-text-secondary)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-accent)]'
+                    }`}
+                  >
+                    <Star
+                      className={`h-3.5 w-3.5 ${
+                        project.featured ? 'fill-current' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+
+                {/* Card Body */}
+                <div className="flex flex-1 flex-col gap-3 p-4">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="neutral" mono>
+                      {getTemplateLabel(project.template_type)}
+                    </Badge>
+                    {categoryLabel && (
+                      <span className="truncate text-[11px] font-medium text-[var(--studio-muted)]">
+                        · {categoryLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate text-base font-bold text-[var(--studio-text)]">
+                      {title}
+                    </h3>
+                    {description && (
+                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--studio-muted)]">
+                        {description}
+                      </p>
+                    )}
+                  </div>
+
+                  <LocaleBadges project={project} t={t} wrap />
+                </div>
+
+                {/* Card Footer */}
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--studio-border)] bg-[var(--studio-surface-input)]/40 px-4 py-2.5">
+                  <span
+                    dir="ltr"
+                    className="truncate font-mono text-[10px] text-[var(--studio-muted)]"
+                  >
+                    /{project.slug}
+                  </span>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Link
+                      href={`/dashboard/projects/${project.id}`}
+                      className="studio-focus-ring inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--studio-border-control)] px-2.5 text-xs font-semibold text-[var(--studio-text-secondary)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]"
+                    >
+                      <Edit3 className="h-3 w-3" aria-hidden="true" />
+                      <span>{t.projects.edit}</span>
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => handleDelete(project)}
+                      aria-label={t.projects.delete}
+                      title={t.projects.delete}
+                      className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--studio-border-control)] text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-danger-border-strong)] hover:bg-[var(--studio-danger-soft)] hover:text-[var(--studio-danger)] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      ) : (
+        <Card className="min-w-0 overflow-hidden">
+          <div className="w-full min-w-0 overflow-x-auto">
+            <table className="w-full min-w-[850px] text-start text-xs">
+              <thead className="border-b border-[var(--studio-border)] bg-[var(--studio-surface-input)]/60 font-mono text-[10px] uppercase tracking-wider text-[var(--studio-muted)] rtl:font-sans rtl:tracking-normal">
+                <tr>
+                  <th scope="col" className="min-w-[260px] px-4 py-3 text-start">
+                    {t.projects.tableProject}
+                  </th>
+                  <th
+                    scope="col"
+                    className="min-w-[140px] whitespace-nowrap px-4 py-3 text-start"
+                  >
+                    {t.projects.tableTemplate}
+                  </th>
+                  <th
+                    scope="col"
+                    className="min-w-[180px] whitespace-nowrap px-4 py-3 text-start"
+                  >
+                    {t.projects.tableLocales}
+                  </th>
+                  <th
+                    scope="col"
+                    className="min-w-[120px] whitespace-nowrap px-4 py-3 text-start"
+                  >
+                    {t.projects.tableStatus}
+                  </th>
+                  <th
+                    scope="col"
+                    className="min-w-[150px] whitespace-nowrap px-4 py-3 text-end"
+                  >
+                    {t.projects.tableActions}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--studio-border)]">
+                {filteredProjects.map((project) => {
+                  const thumbUrl = getProjectThumbnailUrl(project);
+                  const title =
+                    project.title?.[lang] || project.title?.en || project.slug;
+
+                  return (
+                    <tr
+                      key={project.id}
+                      className="transition-colors hover:bg-[var(--studio-neutral-soft)]"
+                    >
+                      <td className="max-w-[320px] px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <ProjectThumbnail
+                            src={thumbUrl}
+                            alt={title}
+                            className="h-9 w-12 shrink-0 overflow-hidden rounded-md border border-[var(--studio-border)]"
+                            iconClassName="h-3.5 w-3.5"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[var(--studio-text)]">
+                              {title}
+                            </p>
+                            <p
+                              dir="ltr"
+                              className="truncate font-mono text-[10px] text-[var(--studio-muted)]"
+                            >
+                              /{project.slug}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <Badge variant="neutral" mono>
+                          {getTemplateLabel(project.template_type)}
+                        </Badge>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <LocaleBadges project={project} t={t} wrap={false} />
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <Badge
+                          variant={project.is_published ? 'lime' : 'neutral'}
+                          dot
+                        >
+                          {project.is_published
+                            ? t.projects.published
+                            : t.projects.draft}
+                        </Badge>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="flex shrink-0 items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-pressed={Boolean(project.featured)}
+                            onClick={() => handleToggleFeatured(project)}
+                            aria-label={
+                              project.featured
+                                ? t.projects.removeFeatured
+                                : t.projects.featureAction
+                            }
+                            title={
+                              project.featured
+                                ? t.projects.removeFeatured
+                                : t.projects.featureAction
+                            }
+                            className={`studio-focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              project.featured
+                                ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                                : 'border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]'
+                            }`}
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 ${
+                                project.featured ? 'fill-current' : ''
+                              }`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                          <Link
+                            href={`/dashboard/projects/${project.id}`}
+                            className="studio-focus-ring inline-flex h-7 shrink-0 items-center rounded-lg border border-[var(--studio-border-control)] px-2.5 text-xs font-medium text-[var(--studio-text-secondary)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]"
+                          >
+                            {t.projects.edit}
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => handleDelete(project)}
+                            aria-label={t.projects.delete}
+                            title={t.projects.delete}
+                            className="studio-focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--studio-border-control)] text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-danger-border-strong)] hover:bg-[var(--studio-danger-soft)] hover:text-[var(--studio-danger)] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
 
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
-        entityType="Project"
+        entityType={t.projects.deleteEntity}
         itemName={
           deleteTarget?.title?.[lang] ||
           deleteTarget?.title?.en ||
           deleteTarget?.slug ||
           ''
         }
-        warningNote="Deleting this project removes it from your portfolio archive and Home Swiper."
+        warningNote={t.projects.deleteWarning}
         isPending={deleteProject.isPending}
         error={deleteError}
         onClose={() => {
+          if (deleteProject.isPending) return;
           setDeleteTarget(null);
           setDeleteError(null);
         }}

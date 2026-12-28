@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
+  AlertTriangle,
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   BookOpen,
   Camera,
@@ -14,13 +15,15 @@ import {
   Layers,
   Palette,
   Plus,
-  Save,
+  RefreshCw,
   Share2,
   Star,
   Trash2,
   Upload,
 } from 'lucide-react';
+import { dashboardClient } from '@/lib/dashboard-api/client';
 import {
+  dashboardKeys,
   useAdminProject,
   useAdminProjectCategories,
   useCreateProject,
@@ -30,6 +33,63 @@ import {
   useUploadProjectGallery,
 } from '@/lib/dashboard-api/hooks';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
+import { useDashboardLocale } from './i18n';
+import { useNavigationGuard } from './shell/NavigationGuardContext';
+import BlockLibraryPanel from './projects/builder/BlockLibraryPanel';
+import BuilderCanvas from './projects/builder/BuilderCanvas';
+import BuilderInspector from './projects/builder/BuilderInspector';
+import BuilderTimelineStrip from './projects/builder/BuilderTimelineStrip';
+import BuilderTopBar from './projects/builder/BuilderTopBar';
+import {
+  addLocaleListItem,
+  duplicateBlockAt,
+  insertBlockAt,
+  moveBlockAt,
+  moveBlockMediaReference,
+  moveLocaleListItem,
+  removeBlockById,
+  removeBlockMediaReference,
+  removeLocaleListItem,
+  updateBlockContent,
+  updateBlockEmbedUrl,
+  updateBlockLayout,
+  updateBlockMediaIds,
+  updateLocaleListItem,
+} from './projects/builder/blockMutations';
+import { isSupportedBlockType } from './projects/builder/blockRegistry';
+import {
+  buildProjectFormDataPayload,
+  buildProjectJsonPayload,
+  planProjectSave,
+} from './projects/builder/builderSerializer';
+import {
+  formatValidationError,
+  isValidEmbedUrl,
+  validateImageFile,
+  validateProjectState,
+} from './projects/builder/builderValidation';
+import {
+  analyzeMediaUsage,
+  buildReorderedGalleryIds,
+  isCoverReplacementBlocked,
+  parsePositiveMediaId,
+} from './projects/builder/shared/mediaUsageUtils';
+import {
+  resolveSaveTarget,
+  useBuilderState,
+} from './projects/builder/useBuilderState';
+import ProjectSettingsInspector from './projects/builder/inspectors/ProjectSettingsInspector';
+import ProjectThemeInspector from './projects/builder/inspectors/ProjectThemeInspector';
+import ProjectMediaManager from './projects/builder/inspectors/ProjectMediaManager';
+import ProjectPreviewDialog from './projects/builder/preview/ProjectPreviewDialog';
+import ProjectPublicationDialog from './projects/builder/publication/ProjectPublicationDialog';
+import ProjectSaveRecoveryNotice from './projects/builder/publication/ProjectSaveRecoveryNotice';
+import ProjectValidationSummary from './projects/builder/publication/ProjectValidationSummary';
+import {
+  buildValidationSummary,
+  resolvePublicationStatus,
+  resolveSaveStatus,
+} from './projects/builder/shared/publicationUiUtils';
 
 const TEMPLATE_OPTIONS = [
   { id: 'case_study', label: 'Case Study', desc: 'Narrative chapters & metrics', icon: BookOpen },
@@ -53,93 +113,67 @@ function splitTags(str) {
     .filter(Boolean);
 }
 
-function buildProjectFormData(state, thumbnailFile) {
-  const fd = new FormData();
-  fd.append('project_category_id', String(state.project_category_id));
-  fd.append('slug', state.slug);
-  fd.append('template_type', state.template_type);
-  fd.append('category_label[en]', state.category_label.en);
-  fd.append('category_label[ar]', state.category_label.ar);
-  fd.append('title[en]', state.title.en);
-  fd.append('title[ar]', state.title.ar);
-  fd.append('description[en]', state.description.en);
-  fd.append('description[ar]', state.description.ar);
-  if (state.content.en) fd.append('content[en]', state.content.en);
-  if (state.content.ar) fd.append('content[ar]', state.content.ar);
-  if (state.quote?.en) fd.append('quote[en]', state.quote.en);
-  if (state.quote?.ar) fd.append('quote[ar]', state.quote.ar);
-  if (state.quote_author) fd.append('quote_author', state.quote_author);
-  if (state.quote_author_role?.en) fd.append('quote_author_role[en]', state.quote_author_role.en);
-  if (state.quote_author_role?.ar) fd.append('quote_author_role[ar]', state.quote_author_role.ar);
-  splitTags(state.metricsText?.en).forEach((m, i) => fd.append(`metrics[en][${i}]`, m));
-  splitTags(state.metricsText?.ar).forEach((m, i) => fd.append(`metrics[ar][${i}]`, m));
-  if (state.client_name.en) fd.append('client_name[en]', state.client_name.en);
-  if (state.client_name.ar) fd.append('client_name[ar]', state.client_name.ar);
-  if (state.project_year) fd.append('project_year', state.project_year);
-  if (state.live_url) fd.append('live_url', state.live_url);
-  if (state.github_url) fd.append('github_url', state.github_url);
-  fd.append('featured', state.featured ? '1' : '0');
-  fd.append('is_published', state.is_published ? '1' : '0');
-
-  splitTags(state.tagsText.en).forEach((t, i) => fd.append(`tags[en][${i}]`, t));
-  splitTags(state.tagsText.ar).forEach((t, i) => fd.append(`tags[ar][${i}]`, t));
-
-  state.chapters.forEach((ch, idx) => {
-    fd.append(`chapters[${idx}][id]`, ch.id);
-    fd.append(`chapters[${idx}][order]`, String(idx + 1));
-    fd.append(`chapters[${idx}][title][en]`, ch.title.en || '');
-    fd.append(`chapters[${idx}][title][ar]`, ch.title.ar || '');
-    fd.append(`chapters[${idx}][body][en]`, ch.body.en || '');
-    fd.append(`chapters[${idx}][body][ar]`, ch.body.ar || '');
-  });
-
-  if (thumbnailFile) {
-    fd.append('thumbnail', thumbnailFile);
-  }
-
-  return fd;
+function isDesktopScreen() {
+  return typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches;
 }
 
-const EMPTY_FORM = {
-  project_category_id: '',
-  slug: '',
-  template_type: 'case_study',
-  category_label: { en: '', ar: '' },
-  title: { en: '', ar: '' },
-  description: { en: '', ar: '' },
-  content: { en: '', ar: '' },
-  quote: { en: '', ar: '' },
-  quote_author: '',
-  quote_author_role: { en: '', ar: '' },
-  metricsText: { en: '', ar: '' },
-  client_name: { en: '', ar: '' },
-  tagsText: { en: '', ar: '' },
-  project_year: String(new Date().getFullYear()),
-  live_url: '',
-  github_url: '',
-  featured: false,
-  is_published: true,
-  chapters: [],
-};
-
-export default function ProjectEditorClient({ projectId = 'new' }) {
-  const isNew = projectId === 'new';
+function ProjectEditorForm({
+  projectId,
+  isNew,
+  initialProject,
+  categories,
+  liveGallery,
+  isFetchingProject = false,
+  onRefetchProject,
+}) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const { isRtl, t } = useDashboardLocale();
+  const ws = t.builder.workspace;
+  const { registerGuard } = useNavigationGuard();
+
+  const {
+    state,
+    setState,
+    baselineState,
+    serverMeta,
+    createdProjectId,
+    thumbnailFile,
+    setThumbnailFile,
+    isDirty,
+    blocksDirty,
+    partialSavePending,
+    markSaveStarted,
+    markSaveSucceeded,
+    markPartialSaveSucceeded,
+    markSaveFailed,
+  } = useBuilderState(initialProject, { isNew });
 
   const [activeTab, setActiveTab] = useState('en');
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [thumbnailFile, setThumbnailFile] = useState(null);
-  const [thumbnailPreview, setThumbnailPreview] = useState(null);
+  const [thumbnailPreview, setThumbnailPreview] = useState(
+    initialProject?.thumbnail?.url || null
+  );
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [mediaToDelete, setMediaToDelete] = useState(null);
   const [mediaDeleteError, setMediaDeleteError] = useState(null);
+  const [publishDialogMode, setPublishDialogMode] = useState(null); // 'publish' | 'unpublish' | null
+  const [pendingAction, setPendingAction] = useState(null); // 'draft' | 'changes' | 'publish' | 'unpublish' | 'retry' | null
+  const [lastRetryPublishMode, setLastRetryPublishMode] = useState(undefined);
+  const [isSavingLocal, setIsSavingLocal] = useState(false);
+  const saveLockRef = useRef(false);
 
-  const { data: projectRes, isLoading: loadingProject } = useAdminProject(
-    projectId,
-    !isNew
-  );
-  const { data: categoriesRes } = useAdminProjectCategories();
+  // Phase 6C UI-only workspace state (never touches `state` or `isDirty`)
+  const [selectedBlockId, setSelectedBlockId] = useState(null);
+  const [inspectorTab, setInspectorTab] = useState('project');
+  const [viewport, setViewport] = useState('desktop');
+  const [desktopLibraryOpen, setDesktopLibraryOpen] = useState(true);
+  const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
+  const [mobileDrawer, setMobileDrawer] = useState(null); // 'library' | 'inspector' | null
+  const [insertIndex, setInsertIndex] = useState(null);
+  const [blockToRemove, setBlockToRemove] = useState(null);
+  const [loadedEmbedPreviews, setLoadedEmbedPreviews] = useState({});
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const createProject = useCreateProject();
   const updateProject = useUpdateProject(projectId);
@@ -147,79 +181,354 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
   const deleteMedia = useDeleteProjectMedia(projectId);
   const reorderMedia = useReorderProjectMedia(projectId);
 
-  const categories = categoriesRes?.data || [];
-  const project = projectRes?.data || null;
+  const [tagsText, setTagsText] = useState({
+    en: Array.isArray(initialProject?.tags?.en) ? initialProject.tags.en.join(', ') : '',
+    ar: Array.isArray(initialProject?.tags?.ar) ? initialProject.tags.ar.join(', ') : '',
+  });
+  const [metricsText, setMetricsText] = useState({
+    en: Array.isArray(initialProject?.metrics?.en) ? initialProject.metrics.en.join(', ') : '',
+    ar: Array.isArray(initialProject?.metrics?.ar) ? initialProject.metrics.ar.join(', ') : '',
+  });
 
-  const [syncedKey, setSyncedKey] = useState(null);
-  const serverKey = !isNew && project ? `${project.id}:${project.updated_at}` : isNew && categories.length ? `new:${categories[0].id}` : null;
+  // Register unsaved-change guard with DashboardShell sidebar & mobile drawer
+  useEffect(() => {
+    return registerGuard(() => {
+      if (!isDirty) return true;
+      return window.confirm(t.builder.leaveConfirm);
+    });
+  }, [registerGuard, isDirty, t.builder.leaveConfirm]);
 
-  if (serverKey && serverKey !== syncedKey) {
-    setSyncedKey(serverKey);
-    if (isNew && categories.length > 0 && !form.project_category_id) {
-      setForm((prev) => ({
-        ...prev,
-        project_category_id: String(categories[0].id),
-      }));
-    } else if (!isNew && project) {
-      setForm({
-        project_category_id: String(project.project_category_id || ''),
-        slug: project.slug || '',
-        template_type: project.template_type || 'case_study',
-        category_label: {
-          en: project.category_label?.en || '',
-          ar: project.category_label?.ar || '',
-        },
-        title: { en: project.title?.en || '', ar: project.title?.ar || '' },
-        description: {
-          en: project.description?.en || '',
-          ar: project.description?.ar || '',
-        },
-        content: { en: project.content?.en || '', ar: project.content?.ar || '' },
-        quote: { en: project.quote?.en || '', ar: project.quote?.ar || '' },
-        quote_author: project.quote_author || '',
-        quote_author_role: {
-          en: project.quote_author_role?.en || '',
-          ar: project.quote_author_role?.ar || '',
-        },
-        metricsText: {
-          en: Array.isArray(project.metrics?.en) ? project.metrics.en.join(', ') : '',
-          ar: Array.isArray(project.metrics?.ar) ? project.metrics.ar.join(', ') : '',
-        },
-        client_name: {
-          en: project.client_name?.en || '',
-          ar: project.client_name?.ar || '',
-        },
-        tagsText: {
-          en: Array.isArray(project.tags?.en) ? project.tags.en.join(', ') : '',
-          ar: Array.isArray(project.tags?.ar) ? project.tags.ar.join(', ') : '',
-        },
-        project_year: project.project_year || '',
-        live_url: project.live_url || '',
-        github_url: project.github_url || '',
-        featured: Boolean(project.featured),
-        is_published: Boolean(project.is_published),
-        chapters: Array.isArray(project.chapters)
-          ? project.chapters.map((ch, idx) => ({
-              id: ch.id || `ch-${idx + 1}`,
-              order: ch.order ?? idx + 1,
-              title: { en: ch.title?.en || '', ar: ch.title?.ar || '' },
-              body: { en: ch.body?.en || '', ar: ch.body?.ar || '' },
-            }))
-          : [],
+  // Escape & desktop-resize dismissal for mobile slide-over drawers
+  useEffect(() => {
+    if (!mobileDrawer) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileDrawer(null);
+      }
+    };
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleResize = (e) => {
+      if (e.matches) setMobileDrawer(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    mq.addEventListener('change', handleResize);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      mq.removeEventListener('change', handleResize);
+    };
+  }, [mobileDrawer]);
+
+  const [initialUnsupportedBlockIds] = useState(() => {
+    const ids = new Set();
+    (initialProject?.blocks || []).forEach((b, idx) => {
+      if (!isSupportedBlockType(b?.type)) {
+        ids.add(String(b?.id || `blk_loaded_${idx}`));
+      }
+    });
+    return ids;
+  });
+
+  const [initialUnresolvedMediaKeys] = useState(() => {
+    const keys = new Set();
+    const initialMedia = new Set();
+    (initialProject?.gallery || []).forEach((m) => initialMedia.add(Number(m.id)));
+    if (initialProject?.thumbnail?.id) initialMedia.add(Number(initialProject.thumbnail.id));
+    if (initialProject) {
+      (initialProject.blocks || []).forEach((b, idx) => {
+        const bId = String(b?.id || `blk_loaded_${idx}`);
+        (b?.mediaIds || []).forEach((mId) => {
+          if (!initialMedia.has(Number(mId))) {
+            keys.add(`${bId}:${mId}`);
+          }
+        });
       });
-      setThumbnailPreview(project.thumbnail?.url || null);
     }
-  }
+    return keys;
+  });
 
+  const [initialInvalidEmbedKeys] = useState(() => {
+    const keys = new Set();
+    (initialProject?.blocks || []).forEach((b, idx) => {
+      if (b?.embedUrl && !isValidEmbedUrl(b.embedUrl)) {
+        const bId = String(b?.id || `blk_loaded_${idx}`);
+        keys.add(`${bId}:${String(b.embedUrl).trim()}`);
+      }
+    });
+    return keys;
+  });
+
+  useEffect(() => {
+    return () => {
+      if (thumbnailPreview?.startsWith('blob:')) {
+        URL.revokeObjectURL(thumbnailPreview);
+      }
+    };
+  }, [thumbnailPreview]);
+
+  const persistedThumbnail = serverMeta?.thumbnail ?? initialProject?.thumbnail ?? null;
+
+  const validMediaIds = useMemo(() => {
+    if (isNew) return new Set();
+    const ids = new Set();
+    (liveGallery || []).forEach((m) => ids.add(Number(m.id)));
+    if (persistedThumbnail?.id) ids.add(Number(persistedThumbnail.id));
+    return ids;
+  }, [isNew, liveGallery, persistedThumbnail]);
+
+  const mediaById = useMemo(() => {
+    const map = new Map();
+    (liveGallery || []).forEach((m) => map.set(Number(m.id), m));
+    if (persistedThumbnail?.id && persistedThumbnail?.url) {
+      map.set(Number(persistedThumbnail.id), persistedThumbnail);
+    }
+    return map;
+  }, [liveGallery, persistedThumbnail]);
+
+  const effectiveCategoryId =
+    state.project_category_id || (isNew && categories[0] ? String(categories[0].id) : '');
+
+  const normalizedForValidation = useMemo(
+    () => ({
+      ...state,
+      project_category_id: effectiveCategoryId,
+      tags: {
+        en: splitTags(tagsText.en),
+        ar: splitTags(tagsText.ar),
+      },
+      metrics: {
+        en: splitTags(metricsText.en),
+        ar: splitTags(metricsText.ar),
+      },
+    }),
+    [state, effectiveCategoryId, tagsText, metricsText]
+  );
+
+  const liveValidation = useMemo(
+    () =>
+      validateProjectState(normalizedForValidation, validMediaIds, {
+        initialUnresolvedMediaKeys,
+        initialUnsupportedBlockIds,
+        initialInvalidEmbedKeys,
+      }),
+    [normalizedForValidation, validMediaIds, initialUnresolvedMediaKeys, initialUnsupportedBlockIds, initialInvalidEmbedKeys]
+  );
+
+  const isMediaBusy =
+    uploadGallery.isPending || deleteMedia.isPending || reorderMedia.isPending;
+  const blockMutationsDisabled = liveValidation.hasUnsupportedBlocks;
+
+  const selectedBlock = useMemo(
+    () => state.blocks.find((b) => b.id === selectedBlockId) || null,
+    [state.blocks, selectedBlockId]
+  );
+
+  const tabErrors = useMemo(() => {
+    const keys = Object.keys(errors || {});
+    return {
+      block: keys.filter((k) => k.startsWith('blocks.')).length,
+      theme: keys.filter((k) => k.startsWith('theme_settings.')).length,
+      media: keys.filter((k) => k === 'thumbnail').length,
+      project: keys.filter(
+        (k) =>
+          !k.startsWith('blocks.') &&
+          !k.startsWith('theme_settings.') &&
+          k !== 'thumbnail'
+      ).length,
+    };
+  }, [errors]);
+
+  // ── Panel Toggle Handlers ───────────────────────────────────────────────────
+  const handleToggleLibrary = () => {
+    if (isDesktopScreen()) {
+      setDesktopLibraryOpen((v) => !v);
+    } else {
+      setMobileDrawer((cur) => (cur === 'library' ? null : 'library'));
+    }
+  };
+
+  const handleToggleInspector = () => {
+    if (isDesktopScreen()) {
+      setDesktopInspectorOpen((v) => !v);
+    } else {
+      setMobileDrawer((cur) => (cur === 'inspector' ? null : 'inspector'));
+    }
+  };
+
+  const openLibraryForInsertion = (idx = null) => {
+    setInsertIndex(idx);
+    if (isDesktopScreen()) {
+      setDesktopLibraryOpen(true);
+    } else {
+      setMobileDrawer('library');
+    }
+  };
+
+  // ── Block Mutation Helpers (enforcing 60-block cap & unknown-block safety) ──
+  const handleAddBlock = (type, atIdx = null) => {
+    const targetIdx = atIdx !== null ? atIdx : state.blocks.length;
+    const result = insertBlockAt(state.blocks, type, targetIdx, {
+      hasUnsupportedBlocks: blockMutationsDisabled,
+    });
+    if (!result.insertedBlock) return;
+
+    setState((prev) => ({ ...prev, blocks: result.blocks }));
+    setSelectedBlockId(result.insertedBlock.id);
+    setInsertIndex(null);
+    setInspectorTab('block');
+    if (isDesktopScreen()) {
+      setDesktopInspectorOpen(true);
+    } else {
+      setMobileDrawer(null);
+    }
+  };
+
+  const handleMoveBlock = (index, delta) => {
+    const result = moveBlockAt(state.blocks, index, delta, {
+      hasUnsupportedBlocks: blockMutationsDisabled,
+    });
+    if (!result.moved) return;
+    setState((prev) => ({ ...prev, blocks: result.blocks }));
+  };
+
+  const handleDuplicateBlock = (index) => {
+    const result = duplicateBlockAt(state.blocks, index, {
+      hasUnsupportedBlocks: blockMutationsDisabled,
+    });
+    if (!result.duplicatedBlock) return;
+    setState((prev) => ({ ...prev, blocks: result.blocks }));
+    setSelectedBlockId(result.duplicatedBlock.id);
+    setInspectorTab('block');
+  };
+
+  const handleConfirmRemoveBlock = () => {
+    if (!blockToRemove) return;
+    const removedId = blockToRemove.id;
+    const result = removeBlockById(state.blocks, removedId, {
+      hasUnsupportedBlocks: blockMutationsDisabled,
+    });
+    if (result.removed) {
+      setState((prev) => ({ ...prev, blocks: result.blocks }));
+      if (selectedBlockId === removedId) {
+        setSelectedBlockId(null);
+      }
+    }
+    setBlockToRemove(null);
+  };
+
+  const handleBlockLayoutChange = (blockId, patch) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: updateBlockLayout(prev.blocks, blockId, patch),
+    }));
+  };
+
+  const handleBlockContentChange = (blockId, locale, patch) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: updateBlockContent(prev.blocks, blockId, locale, patch),
+    }));
+  };
+
+  const handleBlockEmbedUrlChange = (blockId, rawUrl) => {
+    if (blockMutationsDisabled) return;
+    setLoadedEmbedPreviews((prev) => {
+      if (!prev[blockId]) return prev;
+      const next = { ...prev };
+      delete next[blockId];
+      return next;
+    });
+    setState((prev) => ({
+      ...prev,
+      blocks: updateBlockEmbedUrl(prev.blocks, blockId, rawUrl, {
+        hasUnsupportedBlocks: blockMutationsDisabled,
+      }),
+    }));
+  };
+
+  const handleBlockMediaIdsChange = (blockId, mediaIds, maxMedia) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: updateBlockMediaIds(prev.blocks, blockId, mediaIds, maxMedia, {
+        validMediaIds,
+      }),
+    }));
+  };
+
+  const handleBlockMoveMedia = (blockId, index, delta) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: moveBlockMediaReference(prev.blocks, blockId, index, delta),
+    }));
+  };
+
+  const handleBlockRemoveMedia = (blockId, mediaId) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: removeBlockMediaReference(prev.blocks, blockId, mediaId),
+    }));
+  };
+
+  const handleBlockAddListItem = (blockId, locale, arrayKey, newItem) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: addLocaleListItem(prev.blocks, blockId, locale, arrayKey, newItem, {
+        hasUnsupportedBlocks: blockMutationsDisabled,
+      }),
+    }));
+  };
+
+  const handleBlockUpdateListItem = (blockId, locale, arrayKey, index, patch) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: updateLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, patch, {
+        hasUnsupportedBlocks: blockMutationsDisabled,
+      }),
+    }));
+  };
+
+  const handleBlockMoveListItem = (blockId, locale, arrayKey, index, delta) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: moveLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, delta, {
+        hasUnsupportedBlocks: blockMutationsDisabled,
+      }),
+    }));
+  };
+
+  const handleBlockRemoveListItem = (blockId, locale, arrayKey, index) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: removeLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, {
+        hasUnsupportedBlocks: blockMutationsDisabled,
+      }),
+    }));
+  };
+
+  // ── Field & Chapter Helpers ─────────────────────────────────────────────────
   const setLocalized = (field, locale, value) => {
-    setForm((prev) => ({
+    setState((prev) => ({
       ...prev,
       [field]: { ...prev[field], [locale]: value },
     }));
   };
 
   const addChapter = () => {
-    setForm((prev) => ({
+    setState((prev) => ({
       ...prev,
       chapters: [
         ...prev.chapters,
@@ -228,13 +537,14 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
           order: prev.chapters.length + 1,
           title: { en: '', ar: '' },
           body: { en: '', ar: '' },
+          media: [],
         },
       ],
     }));
   };
 
   const updateChapter = (index, field, locale, value) => {
-    setForm((prev) => {
+    setState((prev) => {
       const next = [...prev.chapters];
       next[index] = {
         ...next[index],
@@ -245,7 +555,7 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
   };
 
   const moveChapter = (index, delta) => {
-    setForm((prev) => {
+    setState((prev) => {
       const target = index + delta;
       if (target < 0 || target >= prev.chapters.length) return prev;
       const next = [...prev.chapters];
@@ -256,17 +566,36 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
   };
 
   const removeChapter = (index) => {
-    setForm((prev) => ({
+    setState((prev) => ({
       ...prev,
       chapters: prev.chapters.filter((_, i) => i !== index),
     }));
   };
 
+  // ── Media Handlers ──────────────────────────────────────────────────────────
   const handleThumbnailChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.type === 'image/svg+xml') {
-      toast.error('SVG files are not permitted for security reasons.');
+    if (
+      isCoverReplacementBlocked({
+        persistedThumbnail,
+        blocks: state.blocks,
+        chapters: state.chapters,
+        persistedBlocks: baselineState.blocks,
+        persistedChapters: baselineState.chapters,
+      })
+    ) {
+      toast.error(t.builder.media.coverReferencedWarning);
+      e.target.value = '';
+      return;
+    }
+    const check = validateImageFile(file);
+    if (!check.valid) {
+      toast.error(
+        check.code === 'FILE_TOO_LARGE'
+          ? t.builder.imageTooLarge
+          : t.builder.imageInvalidMime
+      );
       e.target.value = '';
       return;
     }
@@ -274,661 +603,713 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
     setThumbnailPreview(URL.createObjectURL(file));
   };
 
-  const handleGalleryUpload = async (e) => {
-    const files = e.target.files;
-    if (!files?.length || isNew) return;
-    try {
-      await uploadGallery.mutateAsync(files);
-      toast.success('Gallery images uploaded.');
-    } catch (err) {
-      toast.error(err?.message || 'Gallery upload failed.');
-    } finally {
-      e.target.value = '';
+  const handleUploadGalleryFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length || isNew || partialSavePending || isSavingLocal || isMediaBusy) {
+      return;
+    }
+
+    const validFiles = [];
+    for (const file of files) {
+      const check = validateImageFile(file);
+      if (!check.valid) {
+        const reason =
+          check.code === 'FILE_TOO_LARGE'
+            ? t.builder.imageTooLarge
+            : t.builder.imageInvalidMime;
+        toast.error(`${file.name}: ${reason}`);
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (!validFiles.length) return;
+
+    const totalBytes = validFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+    if (validFiles.length <= 20 && totalBytes <= 12 * 1024 * 1024) {
+      try {
+        await uploadGallery.mutateAsync(validFiles);
+        toast.success(t.builder.media.uploadSuccess);
+      } catch (err) {
+        toast.error(err?.message || t.builder.media.uploadFailed);
+      }
+      return;
+    }
+
+    let succeeded = 0;
+    let failed = 0;
+    for (const file of validFiles) {
+      try {
+        await uploadGallery.mutateAsync([file]);
+        succeeded += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    if (succeeded > 0 && failed === 0) {
+      toast.success(t.builder.media.uploadSuccess);
+    } else if (succeeded > 0 && failed > 0) {
+      toast.error(t.builder.media.uploadPartial);
+    } else {
+      toast.error(t.builder.media.uploadFailed);
     }
   };
 
-  const handleDeleteGalleryImage = (mediaId) => {
+  const handleDeleteGalleryImage = (img) => {
     setMediaDeleteError(null);
-    setMediaToDelete(mediaId);
+    const usage = analyzeMediaUsage(img, {
+      blocks: state.blocks,
+      chapters: state.chapters,
+      thumbnail: persistedThumbnail,
+      persistedBlocks: baselineState.blocks,
+      persistedChapters: baselineState.chapters,
+      persistedThumbnail,
+    });
+    setMediaToDelete({
+      id: img.id,
+      url: img.url,
+      referencingBlocks: usage.referencingBlocks,
+      referencingChapters: usage.referencingChapters,
+      canDeleteSafely: usage.canDeleteSafely,
+    });
   };
 
   const confirmDeleteGalleryImage = async () => {
-    if (!mediaToDelete) return;
+    if (!mediaToDelete || deleteMedia.isPending || isSavingLocal) return;
+
+    const currentItem = (liveGallery || []).find(
+      (g) => parsePositiveMediaId(g.id) === parsePositiveMediaId(mediaToDelete.id)
+    );
+    if (!currentItem) {
+      setMediaDeleteError(t.builder.media.staleDeleteError);
+      return;
+    }
+
+    const latestUsage = analyzeMediaUsage(currentItem, {
+      blocks: state.blocks,
+      chapters: state.chapters,
+      thumbnail: persistedThumbnail,
+      persistedBlocks: baselineState.blocks,
+      persistedChapters: baselineState.chapters,
+      persistedThumbnail,
+    });
+
+    if (!latestUsage.canDeleteSafely) {
+      setMediaDeleteError(t.builder.media.deleteProtectedError);
+      return;
+    }
+
     setMediaDeleteError(null);
     try {
-      await deleteMedia.mutateAsync(mediaToDelete);
-      toast.success('Image removed.');
+      await deleteMedia.mutateAsync(currentItem.id);
+      toast.success(t.builder.media.deleteSuccess);
       setMediaToDelete(null);
     } catch (err) {
-      const msg = err?.message || 'Unable to remove image.';
+      const msg = err?.message || t.builder.media.deleteFailed;
       setMediaDeleteError(msg);
       toast.error(msg);
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setErrors({});
-    setFormError(null);
-
-    const payload = thumbnailFile
-      ? buildProjectFormData(form, thumbnailFile)
-      : {
-          project_category_id: Number(form.project_category_id),
-          slug: form.slug,
-          template_type: form.template_type,
-          category_label: form.category_label,
-          title: form.title,
-          description: form.description,
-          content: form.content,
-          client_name: form.client_name,
-          tags: {
-            en: splitTags(form.tagsText.en),
-            ar: splitTags(form.tagsText.ar),
-          },
-          project_year: form.project_year || null,
-          live_url: form.live_url || null,
-          github_url: form.github_url || null,
-          featured: form.featured,
-          is_published: form.is_published,
-          chapters: form.chapters.map((ch, idx) => ({
-            id: ch.id,
-            order: idx + 1,
-            title: ch.title,
-            body: ch.body,
-          })),
-        };
-
-    try {
-      if (isNew) {
-        const res = await createProject.mutateAsync(payload);
-        toast.success('Project created!');
-        const createdId = res?.data?.id;
-        router.replace(
-          createdId ? `/dashboard/projects/${createdId}` : '/dashboard/projects'
-        );
-      } else {
-        await updateProject.mutateAsync(payload);
-        setThumbnailFile(null);
-        toast.success('Project saved!');
-      }
-    } catch (err) {
-      setFormError(err?.message || 'Validation failed.');
-      if (err?.errors) {
-        setErrors(err.errors);
-      }
-      toast.error(err?.message || 'Please review validation errors.');
+  const handleBackNavigation = (e) => {
+    if (
+      e &&
+      (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (typeof e.button === 'number' && e.button !== 0))
+    ) {
+      return;
+    }
+    if (!isDirty) return;
+    if (!window.confirm(t.builder.leaveConfirm)) {
+      e.preventDefault();
     }
   };
 
-  const isSaving = createProject.isPending || updateProject.isPending;
+  // ── Save & Publication Handler ──────────────────────────────────────────────
+  const handleJumpToValidationTarget = (target) => {
+    if (!target) return;
+    setInspectorTab(target.tab || 'project');
+    if (isDesktopScreen()) {
+      setDesktopInspectorOpen(true);
+    } else {
+      setMobileDrawer('inspector');
+    }
+    if (target.blockId && state.blocks.some((b) => String(b.id) === String(target.blockId))) {
+      setSelectedBlockId(target.blockId);
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`builder-block-${target.blockId}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  };
+
+  const handleSave = async (overridePublished = undefined, actionKind = null) => {
+    if (saveLockRef.current) return;
+    if (isMediaBusy) {
+      toast.error(t.builder.mediaOperationConflict);
+      return;
+    }
+
+    setErrors({});
+    setFormError(null);
+
+    const validation = validateProjectState(normalizedForValidation, validMediaIds, {
+      initialUnresolvedMediaKeys,
+      initialUnsupportedBlockIds,
+      initialInvalidEmbedKeys,
+    });
+
+    if (!validation.valid) {
+      const localizedErrors = Object.fromEntries(
+        Object.entries(validation.errors).map(([k, code]) => [
+          k,
+          [formatValidationError(code, t)],
+        ])
+      );
+      setErrors(localizedErrors);
+      const summary = buildValidationSummary(localizedErrors, state.blocks);
+      handleJumpToValidationTarget(summary.firstTarget || { tab: 'project' });
+      const msg = t.builder.publication.toasts.reviewErrors;
+      setFormError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const saveTarget = resolveSaveTarget({
+      isNew,
+      projectId,
+      createdProjectId,
+    });
+    const effectiveIsNew = saveTarget.isEffectiveNew;
+    const targetProjectId = saveTarget.targetProjectId ?? projectId;
+    const savePlan = planProjectSave({
+      isNew: effectiveIsNew,
+      state: normalizedForValidation,
+      baselineState,
+      thumbnailFile,
+      hasUnsupportedBlocks: validation.hasUnsupportedBlocks,
+      blocksDirty,
+    });
+
+    const resolvedAction =
+      actionKind ||
+      (overridePublished === true && !baselineState.is_published
+        ? 'publish'
+        : overridePublished === false && baselineState.is_published
+          ? 'unpublish'
+          : effectiveIsNew
+            ? 'draft'
+            : 'changes');
+
+    const wasPartialRetry = partialSavePending;
+    setLastRetryPublishMode(overridePublished);
+    saveLockRef.current = true;
+    setIsSavingLocal(true);
+    setPendingAction(resolvedAction);
+    markSaveStarted(overridePublished);
+
+    const successToastFor = () => {
+      if (wasPartialRetry) return t.builder.publication.toasts.recovered;
+      if (resolvedAction === 'publish') return t.builder.publication.toasts.published;
+      if (resolvedAction === 'unpublish') return t.builder.publication.toasts.unpublished;
+      if (effectiveIsNew) return t.builder.publication.toasts.created;
+      return t.builder.publication.toasts.saved;
+    };
+
+    try {
+      if (savePlan.strategy === 'single_json') {
+        const jsonPayload = buildProjectJsonPayload(normalizedForValidation, {
+          overridePublished,
+          includeBlocks: savePlan.includeBlocks,
+        });
+
+        const res = effectiveIsNew
+          ? await createProject.mutateAsync(jsonPayload)
+          : targetProjectId !== projectId
+            ? await dashboardClient.put(`/admin/projects/${targetProjectId}`, jsonPayload)
+            : await updateProject.mutateAsync(jsonPayload);
+
+        markSaveSucceeded(res?.data || null, { overridePublished });
+        setLastRetryPublishMode(undefined);
+        if (effectiveIsNew) {
+          toast.success(successToastFor());
+          const createdId = res?.data?.id;
+          router.replace(
+            createdId ? `/dashboard/projects/${createdId}` : '/dashboard/projects'
+          );
+        } else {
+          if (targetProjectId !== projectId) {
+            queryClient.invalidateQueries({ queryKey: dashboardKeys.projects });
+            queryClient.invalidateQueries({ queryKey: dashboardKeys.project(targetProjectId) });
+          }
+          toast.success(successToastFor());
+        }
+      } else if (savePlan.strategy === 'create_json_then_thumbnail') {
+        const jsonPayload = buildProjectJsonPayload(normalizedForValidation, {
+          overridePublished: false,
+          includeBlocks: savePlan.includeBlocks,
+        });
+        const createRes = await createProject.mutateAsync(jsonPayload);
+        const newId = createRes?.data?.id;
+
+        if (!newId) {
+          throw new Error('Project creation did not return an ID.');
+        }
+
+        try {
+          const fd = buildProjectFormDataPayload(normalizedForValidation, thumbnailFile, {
+            overridePublished: false,
+          });
+          fd.append('_method', 'PUT');
+          const thumbRes = await dashboardClient.post(`/admin/projects/${newId}`, fd);
+          queryClient.invalidateQueries({ queryKey: dashboardKeys.projects });
+          queryClient.invalidateQueries({ queryKey: dashboardKeys.project(newId) });
+          markSaveSucceeded(thumbRes?.data || createRes?.data, { overridePublished: false });
+          setLastRetryPublishMode(undefined);
+          toast.success(successToastFor());
+          router.replace(`/dashboard/projects/${newId}`);
+        } catch (thumbErr) {
+          markPartialSaveSucceeded({
+            persistedProject: createRes?.data,
+            clearThumbnail: false,
+            newProjectId: newId,
+          });
+          const msg = thumbErr?.message || t.builder.partialSaveWarning;
+          setFormError(msg);
+          toast.error(msg);
+        }
+      } else if (savePlan.strategy === 'single_multipart') {
+        const fd = buildProjectFormDataPayload(normalizedForValidation, thumbnailFile, {
+          overridePublished,
+        });
+        let res;
+        if (targetProjectId !== projectId) {
+          fd.append('_method', 'PUT');
+          res = await dashboardClient.post(`/admin/projects/${targetProjectId}`, fd);
+          queryClient.invalidateQueries({ queryKey: dashboardKeys.projects });
+          queryClient.invalidateQueries({ queryKey: dashboardKeys.project(targetProjectId) });
+        } else {
+          res = await updateProject.mutateAsync(fd);
+        }
+        markSaveSucceeded(res?.data || null, { overridePublished });
+        setLastRetryPublishMode(undefined);
+        toast.success(successToastFor());
+      } else if (savePlan.strategy === 'multipart_thumbnail_then_json') {
+        const fd = buildProjectFormDataPayload(normalizedForValidation, thumbnailFile, {
+          overridePublished: baselineState.is_published,
+        });
+        let step1Res;
+        if (targetProjectId !== projectId) {
+          fd.append('_method', 'PUT');
+          step1Res = await dashboardClient.post(`/admin/projects/${targetProjectId}`, fd);
+        } else {
+          step1Res = await updateProject.mutateAsync(fd);
+        }
+
+        try {
+          const jsonPayload = buildProjectJsonPayload(normalizedForValidation, {
+            overridePublished,
+            includeBlocks: savePlan.includeBlocks,
+          });
+          const step2Res =
+            targetProjectId !== projectId
+              ? await dashboardClient.put(`/admin/projects/${targetProjectId}`, jsonPayload)
+              : await updateProject.mutateAsync(jsonPayload);
+
+          markSaveSucceeded(step2Res?.data || null, { overridePublished });
+          setLastRetryPublishMode(undefined);
+          toast.success(successToastFor());
+        } catch (step2Err) {
+          markPartialSaveSucceeded({
+            persistedProject: step1Res?.data || null,
+            clearThumbnail: true,
+          });
+          const msg = step2Err?.message || t.builder.partialSaveWarning;
+          setFormError(msg);
+          if (step2Err?.errors) {
+            setErrors(step2Err.errors);
+          }
+          toast.error(msg);
+        }
+      }
+    } catch (err) {
+      markSaveFailed();
+      const msg = err?.message || t.builder.publication.toasts.reviewErrors;
+      setFormError(msg);
+      if (err?.errors) {
+        setErrors(err.errors);
+      }
+      toast.error(msg);
+    } finally {
+      saveLockRef.current = false;
+      setIsSavingLocal(false);
+      setPendingAction(null);
+    }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    handleSave(isNew && !createdProjectId ? false : undefined);
+  };
+
+  const isSaving =
+    isSavingLocal || createProject.isPending || updateProject.isPending;
   const fieldErr = (key) => errors?.[key]?.[0] || null;
 
-  if (!isNew && loadingProject) {
-    return (
-      <div className="h-64 animate-pulse rounded-2xl border border-white/10 bg-[#11130e]" />
-    );
-  }
+  const hasUnsupportedWarning = liveValidation.warnings.some(
+    (w) => w.code === 'UNSUPPORTED_BLOCK_TYPE'
+  );
+  const hasUnresolvedMediaWarning = liveValidation.warnings.some(
+    (w) => w.code === 'UNRESOLVED_MEDIA_REFERENCES'
+  );
+
+  const validationSummary = useMemo(
+    () => buildValidationSummary(errors, state.blocks),
+    [errors, state.blocks]
+  );
+
+  const publicationStatus = resolvePublicationStatus({
+    isNew,
+    createdProjectId,
+    baselineIsPublished: baselineState.is_published,
+  });
+
+  const saveStatus = resolveSaveStatus({
+    isNew,
+    createdProjectId,
+    isSaving,
+    pendingAction,
+    partialSavePending,
+    hasValidationError: validationSummary.total > 0,
+    hasError: Boolean(formError),
+    isDirty,
+  });
+
+  // ── Inspector Slots (Single Instance, Preserving All Existing Controls) ─────
+  const projectSlot = (
+    <ProjectSettingsInspector
+      state={state}
+      setState={setState}
+      setLocalized={setLocalized}
+      tagsText={tagsText}
+      setTagsText={setTagsText}
+      metricsText={metricsText}
+      setMetricsText={setMetricsText}
+      categories={categories}
+      effectiveCategoryId={effectiveCategoryId}
+      activeTab={activeTab}
+      isNew={isNew}
+      createdProjectId={createdProjectId}
+      errors={errors}
+      onAddChapter={addChapter}
+      onMoveChapter={moveChapter}
+      onRemoveChapter={removeChapter}
+      onUpdateChapter={updateChapter}
+      isRtl={isRtl}
+      t={t}
+    />
+  );
+
+
+  const themeSlot = (
+    <ProjectThemeInspector
+      themeSettings={state.theme_settings}
+      onChangeTheme={(nextTheme) =>
+        setState((prev) => ({ ...prev, theme_settings: nextTheme }))
+      }
+      projectTitle={state.title?.[activeTab] || state.title?.en || ''}
+      coverUrl={thumbnailPreview || persistedThumbnail?.url || null}
+      errors={errors}
+      isRtl={isRtl}
+      t={t}
+    />
+  );
+
+  const mediaSlot = (
+    <ProjectMediaManager
+      isNew={isNew && !createdProjectId}
+      partialSavePending={partialSavePending}
+      gallery={liveGallery || []}
+      blocks={state.blocks}
+      chapters={state.chapters}
+      persistedBlocks={baselineState.blocks}
+      persistedChapters={baselineState.chapters}
+      thumbnail={persistedThumbnail}
+      persistedThumbnail={persistedThumbnail}
+      thumbnailPreview={thumbnailPreview}
+      thumbnailFile={thumbnailFile}
+      thumbnailError={fieldErr('thumbnail')}
+      isFetchingGallery={isFetchingProject}
+      onRetryGallery={onRefetchProject}
+      isSaving={isSaving}
+      isUploading={uploadGallery.isPending}
+      isMediaBusy={isMediaBusy}
+      onSelectThumbnailFile={handleThumbnailChange}
+      onClearPendingThumbnail={() => {
+        setThumbnailFile(null);
+        setThumbnailPreview(persistedThumbnail?.url || null);
+      }}
+      onUploadGalleryFiles={handleUploadGalleryFiles}
+      onReorderGalleryItem={async (itemId, delta, isFiltered = false) => {
+        if (isSaving || isMediaBusy) return;
+        const nextIds = buildReorderedGalleryIds(liveGallery, itemId, delta, {
+          isFiltered,
+        });
+        if (!nextIds) return;
+        try {
+          await reorderMedia.mutateAsync(nextIds);
+          toast.success(t.builder.media.reorderSuccess);
+        } catch (err) {
+          toast.error(err?.message || t.builder.media.reorderFailed);
+        }
+      }}
+      onRequestDeleteMedia={(item) => handleDeleteGalleryImage(item)}
+      isRtl={isRtl}
+      t={t}
+    />
+  );
+
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/dashboard/projects"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#11130e] text-zinc-300 hover:border-[#b6f04a] hover:text-[#b6f04a]"
-          >
-            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-black text-white sm:text-2xl">
-              {isNew ? 'Create New Project' : `Edit: ${form.title.en || projectId}`}
-            </h1>
-            <p className="font-mono text-xs text-zinc-400">
-              Adaptive Template & Bilingual Chapters Editor
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() =>
-              setForm((p) => ({ ...p, is_published: !p.is_published }))
-            }
-            className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-semibold ${
-              form.is_published
-                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                : 'border-white/10 bg-white/[0.03] text-zinc-400'
-            }`}
-          >
-            {form.is_published ? 'Published' : 'Draft'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setForm((p) => ({ ...p, featured: !p.featured }))}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
-              form.featured
-                ? 'border-[#b6f04a]/45 bg-[#b6f04a]/15 text-[#b6f04a]'
-                : 'border-white/10 bg-white/[0.03] text-zinc-400'
-            }`}
-          >
-            <Star
-              className={`h-3.5 w-3.5 ${form.featured ? 'fill-current' : ''}`}
-            />
-            <span>Home Swiper</span>
-          </button>
-
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#b6f04a] px-4 py-2 text-xs font-bold text-[#080a08] shadow-[0_0_24px_-6px_rgba(182,240,74,0.85)] transition hover:bg-[#c8f76c] disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>{isSaving ? 'Saving...' : 'Save Project'}</span>
-          </button>
-        </div>
-      </div>
-
-      {formError && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200"
-        >
-          <p className="font-bold">{formError}</p>
-          {Object.keys(errors).length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 ps-4 font-mono text-[11px]">
-              {Object.entries(errors).map(([k, msgs]) => (
-                <li key={k}>
-                  {k}: {Array.isArray(msgs) ? msgs[0] : msgs}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {/* 1. Layout Template Selector */}
-      <section className="studio-card rounded-2xl p-5">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-          <Layers className="h-4 w-4 text-[#b6f04a]" />
-          <span>Layout Template</span>
-        </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {TEMPLATE_OPTIONS.map((tpl) => {
-            const Icon = tpl.icon;
-            const selected = form.template_type === tpl.id;
-            return (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() =>
-                  setForm((p) => ({ ...p, template_type: tpl.id }))
-                }
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-start transition ${
-                  selected
-                    ? 'border-[#b6f04a] bg-[#b6f04a]/10 text-white'
-                    : 'border-white/10 bg-[#0a0b09]/70 text-zinc-400 hover:border-white/25'
-                }`}
-              >
-                <Icon
-                  className={`mt-0.5 h-4 w-4 shrink-0 ${
-                    selected ? 'text-[#b6f04a]' : 'text-zinc-500'
-                  }`}
-                />
-                <div>
-                  <p className="text-xs font-bold text-white">{tpl.label}</p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">{tpl.desc}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 2. Bilingual Content + Meta */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="studio-card space-y-4 rounded-2xl p-5 lg:col-span-8">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <h2 className="text-sm font-bold text-white">Bilingual Content</h2>
-            <div className="flex items-center gap-1 rounded-full border border-white/10 bg-[#0a0b09] p-1">
-              {['en', 'ar'].map((loc) => (
-                <button
-                  key={loc}
-                  type="button"
-                  onClick={() => setActiveTab(loc)}
-                  className={`cursor-pointer rounded-full px-3 py-1 font-mono text-[11px] font-bold uppercase ${
-                    activeTab === loc
-                      ? 'bg-[#b6f04a] text-[#080a08]'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {loc === 'en' ? 'EN (LTR)' : 'AR (RTL)'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div dir={activeTab === 'ar' ? 'rtl' : 'ltr'} className="space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                Title ({activeTab.toUpperCase()})
-              </label>
-              <input
-                type="text"
-                required
-                value={form.title[activeTab]}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setLocalized('title', activeTab, val);
-                  if (isNew && activeTab === 'en' && !form.slug) {
-                    setForm((p) => ({ ...p, slug: slugify(val) }));
-                  }
-                }}
-                className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#b6f04a]"
-              />
-              {fieldErr(`title.${activeTab}`) && (
-                <p className="mt-1 text-xs text-rose-300">
-                  {fieldErr(`title.${activeTab}`)}
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                  Industry / Card Badge ({activeTab.toUpperCase()})
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.category_label[activeTab]}
-                  onChange={(e) =>
-                    setLocalized('category_label', activeTab, e.target.value)
-                  }
-                  placeholder={activeTab === 'en' ? 'Web Experience' : 'تجربة ويب'}
-                  className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3.5 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-                />
-                {fieldErr(`category_label.${activeTab}`) && (
-                  <p className="mt-1 text-xs text-rose-300">
-                    {fieldErr(`category_label.${activeTab}`)}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                  Tags — comma-separated ({activeTab.toUpperCase()})
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.tagsText[activeTab]}
-                  onChange={(e) =>
-                    setLocalized('tagsText', activeTab, e.target.value)
-                  }
-                  placeholder={
-                    activeTab === 'en' ? 'Next.js, UI/UX, Motion' : 'واجهة ويب, تفاعلي'
-                  }
-                  className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3.5 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                Summary ({activeTab.toUpperCase()})
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={form.description[activeTab]}
-                onChange={(e) =>
-                  setLocalized('description', activeTab, e.target.value)
-                }
-                className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#b6f04a]"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                Client Name ({activeTab.toUpperCase()})
-              </label>
-              <input
-                type="text"
-                value={form.client_name[activeTab]}
-                onChange={(e) =>
-                  setLocalized('client_name', activeTab, e.target.value)
-                }
-                className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3.5 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Right Column: Metadata + Cover Thumbnail */}
-        <section className="studio-card space-y-4 rounded-2xl p-5 lg:col-span-4">
-          <h2 className="text-sm font-bold text-white">Metadata & Cover</h2>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-zinc-300">
-              Slug
-            </label>
-            <input
-              type="text"
-              required
-              dir="ltr"
-              value={form.slug}
-              onChange={(e) => setForm((p) => ({ ...p, slug: e.target.value }))}
-              className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#b6f04a]"
-            />
-            {fieldErr('slug') && (
-              <p className="mt-1 text-xs text-rose-300">{fieldErr('slug')}</p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                Category
-              </label>
-              <select
-                required
-                value={form.project_category_id}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, project_category_id: e.target.value }))
-                }
-                className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label?.en || c.slug}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                Year
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={form.project_year}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, project_year: e.target.value }))
-                }
-                className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#b6f04a]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-zinc-300">
-              Live URL
-            </label>
-            <input
-              type="url"
-              dir="ltr"
-              value={form.live_url}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, live_url: e.target.value }))
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden"
+    >
+      {/* Warnings & Errors Banner */}
+      {(partialSavePending ||
+        hasUnsupportedWarning ||
+        hasUnresolvedMediaWarning ||
+        formError ||
+        validationSummary.total > 0) && (
+        <div className="shrink-0 space-y-2">
+          <ProjectSaveRecoveryNotice
+            visible={partialSavePending}
+            createdProjectId={createdProjectId}
+            retryWillPublish={lastRetryPublishMode === true}
+            isPending={isSaving && pendingAction === 'retry'}
+            disabled={isSaving || isMediaBusy}
+            onRetry={() => {
+              if (lastRetryPublishMode === true) {
+                setPublishDialogMode('publish');
+                return;
               }
-              placeholder="https://..."
-              className="w-full rounded-xl border border-white/12 bg-[#0a0b09] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#b6f04a]"
+              handleSave(
+                typeof lastRetryPublishMode === 'boolean'
+                  ? lastRetryPublishMode
+                  : baselineState.is_published,
+                'retry'
+              );
+            }}
+            t={t}
+          />
+          {hasUnsupportedWarning && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <span>{t.builder.unsupportedBlockWarning}</span>
+            </div>
+          )}
+          {hasUnresolvedMediaWarning && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <span>{t.builder.unresolvedMediaWarning}</span>
+            </div>
+          )}
+          <ProjectValidationSummary
+            summary={validationSummary}
+            formError={formError}
+            onJumpToTarget={handleJumpToValidationTarget}
+            isRtl={isRtl}
+            t={t}
+          />
+        </div>
+      )}
+
+      {/* Mobile/Tablet Drawer Backdrop */}
+      {mobileDrawer && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileDrawer(null)}
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm lg:hidden"
+        />
+      )}
+
+      {/* 4-Zone Visual Builder Workspace */}
+      <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+        <BuilderTopBar
+          title={
+            isNew && !createdProjectId
+              ? state.title[activeTab] || ws.untitledProject
+              : state.title[activeTab] || `Edit: ${createdProjectId || projectId}`
+          }
+          isNew={isNew && !createdProjectId}
+          isPublished={Boolean(baselineState.is_published)}
+          publicationStatus={publicationStatus}
+          saveStatus={saveStatus}
+          isSaving={isSaving || isMediaBusy}
+          editingLang={activeTab}
+          onEditingLangChange={setActiveTab}
+          viewport={viewport}
+          onViewportChange={setViewport}
+          libraryOpen={desktopLibraryOpen || mobileDrawer === 'library'}
+          inspectorOpen={desktopInspectorOpen || mobileDrawer === 'inspector'}
+          onToggleLibrary={handleToggleLibrary}
+          onToggleInspector={handleToggleInspector}
+          onPreviewClick={() => setPreviewOpen(true)}
+          onBackClick={handleBackNavigation}
+          onSaveDraft={() => handleSave(false, 'draft')}
+          onOpenPublish={() => setPublishDialogMode('publish')}
+          onSaveChanges={() => handleSave(true, 'changes')}
+          onOpenUnpublish={() => setPublishDialogMode('unpublish')}
+        />
+
+        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:overflow-hidden">
+          {/* Single BlockLibraryPanel instance: desktop rail OR mobile/tablet slide-over */}
+          <div
+            role={mobileDrawer === 'library' ? 'dialog' : undefined}
+            aria-modal={mobileDrawer === 'library' ? 'true' : undefined}
+            aria-label={mobileDrawer === 'library' ? ws.libraryTitle : undefined}
+            className={
+              mobileDrawer === 'library'
+                ? 'fixed inset-y-0 start-0 z-40 w-[min(88vw,320px)] bg-[var(--studio-bg)] p-3 shadow-2xl lg:static lg:z-auto lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 lg:bg-transparent lg:p-0 lg:shadow-none xl:w-72'
+                : desktopLibraryOpen
+                  ? 'hidden lg:block lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 xl:w-72'
+                  : 'hidden'
+            }
+          >
+            <BlockLibraryPanel
+              blocksCount={state.blocks.length}
+              blockMutationsDisabled={blockMutationsDisabled}
+              insertIndex={insertIndex}
+              onClearInsertIndex={() => setInsertIndex(null)}
+              onAddBlock={handleAddBlock}
+              onClose={() => {
+                setMobileDrawer(null);
+                if (isDesktopScreen()) setDesktopLibraryOpen(false);
+              }}
             />
           </div>
 
-          {/* Cover Uploader */}
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-zinc-300">
-              Cover Thumbnail (PNG/JPG/WebP)
-            </label>
-            {thumbnailPreview && (
-              <img
-                src={thumbnailPreview}
-                alt="Cover preview"
-                className="mb-2 h-32 w-full rounded-xl border border-white/10 object-cover"
-              />
-            )}
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 bg-[#0a0b09] px-3 py-2.5 text-xs font-medium text-zinc-300 hover:border-[#b6f04a] hover:text-[#b6f04a]">
-              <Upload className="h-3.5 w-3.5" />
-              <span>{thumbnailFile ? thumbnailFile.name : 'Choose Cover Image'}</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleThumbnailChange}
-                className="hidden"
-              />
-            </label>
+          <BuilderCanvas
+            blocks={state.blocks}
+            selectedBlockId={selectedBlockId}
+            viewport={viewport}
+            editingLang={activeTab}
+            mediaById={mediaById}
+            projectTheme={state.theme_settings}
+            loadedEmbedPreviews={loadedEmbedPreviews}
+            onLoadEmbedPreview={(blockId, previewUrl) =>
+              setLoadedEmbedPreviews((prev) => ({ ...prev, [blockId]: previewUrl }))
+            }
+            onUnloadEmbedPreview={(blockId) =>
+              setLoadedEmbedPreviews((prev) => {
+                if (!prev[blockId]) return prev;
+                const next = { ...prev };
+                delete next[blockId];
+                return next;
+              })
+            }
+            blockMutationsDisabled={blockMutationsDisabled}
+            onSelectBlock={(id) => {
+              setSelectedBlockId(id);
+              setInspectorTab('block');
+              if (isDesktopScreen()) {
+                setDesktopInspectorOpen(true);
+              }
+            }}
+            onMoveBlock={handleMoveBlock}
+            onDuplicateBlock={handleDuplicateBlock}
+            onRequestRemoveBlock={(block) => setBlockToRemove(block)}
+            onQuickAddBlock={handleAddBlock}
+            onInsertAtIndex={(idx) => openLibraryForInsertion(idx)}
+          />
+
+          {/* Single BuilderInspector instance: desktop rail OR mobile/tablet slide-over */}
+          <div
+            role={mobileDrawer === 'inspector' ? 'dialog' : undefined}
+            aria-modal={mobileDrawer === 'inspector' ? 'true' : undefined}
+            aria-label={mobileDrawer === 'inspector' ? ws.inspectorTitle : undefined}
+            className={
+              mobileDrawer === 'inspector'
+                ? 'fixed inset-y-0 end-0 z-40 w-[min(92vw,380px)] bg-[var(--studio-bg)] p-3 shadow-2xl lg:static lg:z-auto lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:bg-transparent lg:p-0 lg:shadow-none xl:w-96'
+                : desktopInspectorOpen
+                  ? 'hidden lg:block lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 xl:w-96'
+                  : 'hidden'
+            }
+          >
+            <BuilderInspector
+              activeTab={inspectorTab}
+              onTabChange={setInspectorTab}
+              selectedBlock={selectedBlock}
+              editingLang={activeTab}
+              gallery={liveGallery}
+              mediaById={mediaById}
+              isNew={isNew && !createdProjectId}
+              blockMutationsDisabled={blockMutationsDisabled}
+              onBlockContentChange={handleBlockContentChange}
+              onBlockLayoutChange={handleBlockLayoutChange}
+              onBlockMediaIdsChange={handleBlockMediaIdsChange}
+              onBlockMoveMedia={handleBlockMoveMedia}
+              onBlockRemoveMedia={handleBlockRemoveMedia}
+              onBlockAddListItem={handleBlockAddListItem}
+              onBlockUpdateListItem={handleBlockUpdateListItem}
+              onBlockMoveListItem={handleBlockMoveListItem}
+              onBlockRemoveListItem={handleBlockRemoveListItem}
+              onBlockEmbedUrlChange={handleBlockEmbedUrlChange}
+              tabErrors={tabErrors}
+              projectSlot={projectSlot}
+              themeSlot={themeSlot}
+              mediaSlot={mediaSlot}
+              onClose={() => {
+                setMobileDrawer(null);
+                if (isDesktopScreen()) setDesktopInspectorOpen(false);
+              }}
+            />
           </div>
-        </section>
+        </div>
+
+        <BuilderTimelineStrip
+          blocks={state.blocks}
+          selectedBlockId={selectedBlockId}
+          blockMutationsDisabled={blockMutationsDisabled}
+          onSelectBlock={(id) => {
+            setSelectedBlockId(id);
+            setInspectorTab('block');
+            if (isDesktopScreen()) {
+              setDesktopInspectorOpen(true);
+            }
+          }}
+          onAddClick={() => openLibraryForInsertion(null)}
+        />
       </div>
 
-      {/* 3. Interactive Chapters Builder */}
-      <section className="studio-card rounded-2xl p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-white">
-              Interactive Chapters Builder ({form.chapters.length})
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Ordered bilingual story blocks rendered on the project case study page.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={addChapter}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#b6f04a]/40 bg-[#b6f04a]/10 px-3 py-1.5 text-xs font-bold text-[#b6f04a] hover:bg-[#b6f04a] hover:text-[#080a08]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add Chapter</span>
-          </button>
-        </div>
+      {/* Block Removal Confirmation Modal */}
+      <ConfirmDeleteModal
+        open={Boolean(blockToRemove)}
+        entityType="Block"
+        itemName={blockToRemove ? `${blockToRemove.type} (${blockToRemove.id})` : ''}
+        warningNote="Removing this block updates your local draft until you save."
+        onClose={() => setBlockToRemove(null)}
+        onConfirm={handleConfirmRemoveBlock}
+      />
 
-        {form.chapters.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-zinc-500">
-            No chapters yet. Click &ldquo;Add Chapter&rdquo; to build a structured story.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            {form.chapters.map((chapter, idx) => (
-              <div
-                key={chapter.id}
-                className="rounded-2xl border border-white/10 bg-[#0a0b09]/85 p-4"
-              >
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-[#b6f04a]">
-                    CHAPTER {String(idx + 1).padStart(2, '0')}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveChapter(idx, -1)}
-                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:border-[#b6f04a] disabled:opacity-30"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === form.chapters.length - 1}
-                      onClick={() => moveChapter(idx, 1)}
-                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:border-[#b6f04a] disabled:opacity-30"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeChapter(idx)}
-                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-400 hover:border-rose-400/50 hover:text-rose-300"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  dir={activeTab === 'ar' ? 'rtl' : 'ltr'}
-                  className="space-y-3"
-                >
-                  <input
-                    type="text"
-                    value={chapter.title[activeTab]}
-                    onChange={(e) =>
-                      updateChapter(idx, 'title', activeTab, e.target.value)
-                    }
-                    placeholder={`Chapter title (${activeTab.toUpperCase()})`}
-                    className="w-full rounded-xl border border-white/10 bg-[#11130e] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-                  />
-                  <textarea
-                    rows={3}
-                    value={chapter.body[activeTab]}
-                    onChange={(e) =>
-                      updateChapter(idx, 'body', activeTab, e.target.value)
-                    }
-                    placeholder={`Chapter body (${activeTab.toUpperCase()})`}
-                    className="w-full rounded-xl border border-white/10 bg-[#11130e] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Editorial Swiper Quote & Impact Metrics */}
-      <section className="studio-card space-y-4 rounded-2xl p-5">
-        <h2 className="text-sm font-bold text-white">
-          Editorial Spotlight Quote &amp; Metrics ({activeTab.toUpperCase()})
-        </h2>
-        <div dir={activeTab === 'ar' ? 'rtl' : 'ltr'} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <input
-            type="text"
-            value={form.quote_author}
-            onChange={(e) => setForm((p) => ({ ...p, quote_author: e.target.value }))}
-            placeholder="Quote author name (e.g. Karim Nabil)"
-            className="w-full rounded-xl border border-white/10 bg-[#0a0b09] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-          />
-          <input
-            type="text"
-            value={form.quote_author_role[activeTab]}
-            onChange={(e) => setLocalized('quote_author_role', activeTab, e.target.value)}
-            placeholder={`Author role (${activeTab.toUpperCase()})`}
-            className="w-full rounded-xl border border-white/10 bg-[#0a0b09] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a]"
-          />
-          <textarea
-            rows={2}
-            value={form.quote[activeTab]}
-            onChange={(e) => setLocalized('quote', activeTab, e.target.value)}
-            placeholder={`Client quote (${activeTab.toUpperCase()})`}
-            className="w-full rounded-xl border border-white/10 bg-[#0a0b09] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a] md:col-span-2"
-          />
-          <input
-            type="text"
-            value={form.metricsText[activeTab]}
-            onChange={(e) => setLocalized('metricsText', activeTab, e.target.value)}
-            placeholder={`Impact metrics (${activeTab.toUpperCase()}, comma-separated: +240% Speed, 99.98% Uptime)`}
-            className="w-full rounded-xl border border-white/10 bg-[#0a0b09] px-3 py-2 text-xs text-white outline-none focus:border-[#b6f04a] md:col-span-2"
-          />
-        </div>
-      </section>
-
-      {/* 5. Gallery Uploader & Reorder (Existing Projects) */}
-      {!isNew && (
-        <section className="studio-card rounded-2xl p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-bold text-white">
-              Project Gallery ({project?.gallery?.length || 0})
-            </h2>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#b6f04a]/40 bg-[#b6f04a]/10 px-3 py-1.5 text-xs font-bold text-[#b6f04a] hover:bg-[#b6f04a] hover:text-[#080a08]">
-              <ImagePlus className="h-3.5 w-3.5" />
-              <span>
-                {uploadGallery.isPending ? 'Uploading...' : 'Upload Gallery'}
-              </span>
-              <input
-                type="file"
-                multiple
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleGalleryUpload}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          {project?.gallery?.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {project.gallery.map((img, idx) => {
-                const moveGallery = async (delta) => {
-                  const target = idx + delta;
-                  if (target < 0 || target >= project.gallery.length) return;
-                  const next = [...project.gallery];
-                  const [moved] = next.splice(idx, 1);
-                  next.splice(target, 0, moved);
-                  try {
-                    await reorderMedia.mutateAsync(next.map((m) => m.id));
-                    toast.success('Gallery order saved.');
-                  } catch (err) {
-                    toast.error(err?.message || 'Unable to reorder gallery.');
-                  }
-                };
-
-                return (
-                  <div
-                    key={img.id}
-                    className="group relative overflow-hidden rounded-xl border border-white/10"
-                  >
-                    <img
-                      src={img.url}
-                      alt="Gallery asset"
-                      className="h-28 w-full object-cover"
-                    />
-                    <div className="absolute start-2 top-2 flex gap-1 opacity-0 transition group-hover:opacity-100">
-                      <button
-                        type="button"
-                        disabled={idx === 0 || reorderMedia.isPending}
-                        onClick={() => moveGallery(-1)}
-                        aria-label="Move gallery image earlier"
-                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-black/75 text-zinc-200 hover:text-[#b6f04a] disabled:opacity-30"
-                      >
-                        <ArrowUp className="h-3 w-3 -rotate-90" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === project.gallery.length - 1 || reorderMedia.isPending}
-                        onClick={() => moveGallery(1)}
-                        aria-label="Move gallery image later"
-                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-black/75 text-zinc-200 hover:text-[#b6f04a] disabled:opacity-30"
-                      >
-                        <ArrowDown className="h-3 w-3 -rotate-90" />
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteGalleryImage(img.id)}
-                      aria-label="Delete gallery image"
-                      className="absolute end-2 top-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-black/75 text-rose-300 opacity-0 transition group-hover:opacity-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-zinc-500">No gallery images uploaded yet.</p>
-          )}
-        </section>
-      )}
-
+      {/* Gallery Media Deletion Modal (blocks deletion if referenced) */}
       <ConfirmDeleteModal
         open={Boolean(mediaToDelete)}
         entityType="Gallery Image"
-        itemName={mediaToDelete ? `Media #${mediaToDelete}` : ''}
-        warningNote="This image will be permanently deleted from storage after confirmation."
+        itemName={mediaToDelete ? `Media #${mediaToDelete.id}` : ''}
+        warningNote={
+          mediaToDelete &&
+            (mediaToDelete.referencingBlocks.length > 0 ||
+              mediaToDelete.referencingChapters.length > 0)
+            ? `${t.builder.mediaInUseWarning} ${mediaToDelete.referencingBlocks.length > 0
+              ? `Blocks [${mediaToDelete.referencingBlocks.map((b) => b.id).join(', ')}]`
+              : ''
+            } ${mediaToDelete.referencingChapters.length > 0
+              ? `Chapters [${mediaToDelete.referencingChapters.map((c) => c.id).join(', ')}]`
+              : ''
+            }`
+            : 'This image will be permanently deleted from storage after confirmation.'
+        }
         isPending={deleteMedia.isPending}
         error={mediaDeleteError}
         onClose={() => {
@@ -937,6 +1318,122 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
         }}
         onConfirm={confirmDeleteGalleryImage}
       />
+
+      <ProjectPublicationDialog
+        open={Boolean(publishDialogMode)}
+        mode={publishDialogMode || 'publish'}
+        projectTitle={state.title?.[activeTab] || state.title?.en || ''}
+        hasUnsavedChanges={isDirty}
+        isPending={isSaving}
+        isRtl={isRtl}
+        onClose={() => {
+          if (!isSaving) setPublishDialogMode(null);
+        }}
+        onConfirm={async () => {
+          const targetMode = publishDialogMode;
+          setPublishDialogMode(null);
+          await handleSave(targetMode === 'publish', targetMode);
+        }}
+        t={t}
+      />
+
+      {previewOpen && (
+        <ProjectPreviewDialog
+          open={previewOpen}
+          isNew={isNew && !createdProjectId}
+          state={state}
+          bilingualTags={normalizedForValidation.tags}
+          bilingualMetrics={normalizedForValidation.metrics}
+          coverUrl={thumbnailPreview || persistedThumbnail?.url || null}
+          mediaById={mediaById}
+          isDirty={isDirty}
+          initialLang={activeTab}
+          initialViewport={viewport}
+          isRtl={isRtl}
+          onClose={() => setPreviewOpen(false)}
+          t={t}
+        />
+      )}
     </form>
+  );
+}
+
+export default function ProjectEditorClient({ projectId = 'new' }) {
+  const isNew = projectId === 'new';
+  const { t } = useDashboardLocale();
+
+  const [sessionNonce, setSessionNonce] = useState(0);
+  const wasCleanedUpRef = useRef(false);
+
+  useEffect(() => {
+    if (wasCleanedUpRef.current) {
+      wasCleanedUpRef.current = false;
+      setSessionNonce((n) => n + 1);
+    }
+    return () => {
+      wasCleanedUpRef.current = true;
+    };
+  }, [projectId]);
+
+  const {
+    data: projectRes,
+    isLoading: loadingProject,
+    isFetching: isFetchingProject,
+    isError: projectLoadError,
+    error: projectErrObj,
+    refetch: refetchProject,
+  } = useAdminProject(projectId, !isNew);
+  const { data: categoriesRes } = useAdminProjectCategories();
+
+  const categories = categoriesRes?.data || [];
+  const project = projectRes?.data || null;
+
+  if (!isNew && loadingProject) {
+    return (
+      <div className="h-64 animate-pulse rounded-2xl border border-white/10 bg-[#11130e]" />
+    );
+  }
+
+  if (!isNew && (projectLoadError || !project)) {
+    return (
+      <div className="studio-card rounded-2xl border border-rose-500/30 p-6 text-center">
+        <AlertTriangle className="mx-auto h-8 w-8 text-rose-400" />
+        <h2 className="mt-3 text-base font-bold text-white">
+          {t.builder.loadErrorTitle}
+        </h2>
+        <p className="mt-1 text-xs text-zinc-400">
+          {projectErrObj?.message || t.builder.loadErrorMessage}
+        </p>
+        <div className="mt-4 flex items-center justify-center gap-3">
+          <Link
+            href="/dashboard/projects"
+            className="rounded-xl border border-white/12 bg-[#0a0b09] px-4 py-2 text-xs font-semibold text-zinc-200 hover:border-white/30"
+          >
+            Back to Projects
+          </Link>
+          <button
+            type="button"
+            onClick={() => refetchProject()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#b6f04a] px-4 py-2 text-xs font-bold text-[#080a08] hover:bg-[#c8f76c]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>{t.builder.retry}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ProjectEditorForm
+      key={`${projectId}-${sessionNonce}`}
+      projectId={projectId}
+      isNew={isNew}
+      initialProject={isNew ? null : project}
+      categories={categories}
+      liveGallery={project?.gallery || []}
+      isFetchingProject={isFetchingProject}
+      onRefetchProject={refetchProject}
+    />
   );
 }

@@ -54,8 +54,8 @@ export const projectsMock = {
                         type: 'hero',
                         enabled: true,
                         ui: {
-                            layout: 'full-bleed',
-                            theme: 'dark',
+                            layout: 'split',    // 'centered' | 'split' | 'full-bleed'
+                            theme: 'dark',    // 'dark' | 'lime-accent'
                             showBadges: true,
                             showBackLink: true,
                             showCta: true,
@@ -141,7 +141,7 @@ export const projectsMock = {
                         enabled: true,
                         ui: {
                             layout: 'bento',       // 'bento' | 'masonry' | 'grid'
-                            columns: 3,
+                            columns: 2,
                             aspectRatio: '16/9',
                             showCaptions: true,
                             showMetaBadges: true,
@@ -170,6 +170,16 @@ export const projectsMock = {
                                     span: 'square',
                                     meta: {
                                         Tool: 'React Charts',
+                                        Resolution: '1920×1080',
+                                    },
+                                },
+                                {
+                                    src: '/images/portfolio/online-shopping-platform.png',
+                                    alt: 'Customer storefront preview',
+                                    caption: 'Connected customer-facing storefront synchronized in real time',
+                                    span: 'square',
+                                    meta: {
+                                        Tool: 'Tailwind CSS',
                                         Resolution: '1920×1080',
                                     },
                                 },
@@ -269,7 +279,7 @@ export const projectsMock = {
                         type: 'before_after',
                         enabled: true,
                         ui: {
-                            orientation: 'horizontal', // 'horizontal' | 'vertical'
+                            orientation: 'vertical', // 'horizontal' | 'vertical'
                             aspectRatio: '16/9',
                             initialPosition: 50,
                             showLabels: true,
