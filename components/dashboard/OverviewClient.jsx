@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
@@ -25,6 +25,7 @@ import {
   useUpdateSiteSettings,
   useUploadSiteMedia,
 } from '@/lib/dashboard-api/hooks';
+import { useDashboardQueryState } from '@/lib/dashboard/navigation/useDashboardQueryState';
 import { useDashboardLocale } from './i18n';
 import {
   Badge,
@@ -38,6 +39,15 @@ import {
 } from './ui';
 
 const RANGES = ['7d', '30d', '90d'];
+
+const OVERVIEW_QUERY_SCHEMA = {
+  range: {
+    type: 'enum',
+    allowed: RANGES,
+    defaultValue: '30d',
+    history: 'replace',
+  },
+};
 
 function toFiniteNumber(val) {
   return typeof val === 'number' && Number.isFinite(val) ? val : null;
@@ -328,7 +338,14 @@ function TrafficChart({ series = [], isLoading, t }) {
 }
 
 export default function OverviewClient() {
-  const [range, setRange] = useState('30d');
+  const { values, setParam, canonicalize } = useDashboardQueryState(OVERVIEW_QUERY_SCHEMA);
+  const range = values.range;
+  const setRange = (nextRange) => setParam('range', nextRange, { history: 'replace' });
+
+  useEffect(() => {
+    canonicalize({ history: 'replace' });
+  }, [canonicalize]);
+
   const cvInputRef = useRef(null);
   const { lang, t } = useDashboardLocale();
 

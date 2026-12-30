@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
@@ -26,6 +26,8 @@ import {
   useSiteSettings,
   useToggleProjectFeatured,
 } from '@/lib/dashboard-api/hooks';
+import { useDashboardQueryState } from '@/lib/dashboard/navigation/useDashboardQueryState';
+import { resolveAuthoritativeFilterValue } from '@/lib/dashboard/navigation/dashboardQueryUtils';
 import { useDashboardLocale } from './i18n';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
 import {
@@ -41,6 +43,21 @@ import {
 } from './ui';
 
 const TEMPLATE_KEYS = ['case_study', 'photoshoot', 'social_media', 'branding'];
+
+const PROJECTS_QUERY_SCHEMA = {
+  search: { type: 'string', defaultValue: '', trim: false },
+  category: { type: 'string', defaultValue: 'all', trim: true, allowEmpty: false },
+  template: {
+    type: 'enum',
+    allowed: ['all', ...TEMPLATE_KEYS],
+    defaultValue: 'all',
+  },
+  view: {
+    type: 'enum',
+    allowed: ['grid', 'table'],
+    defaultValue: 'grid',
+  },
+};
 
 function getProjectThumbnailUrl(project) {
   const url = project?.thumbnail?.url;
@@ -82,9 +99,8 @@ function ProjectThumbnail({
 function LocaleBadges({ project, t, wrap = true }) {
   return (
     <div
-      className={`flex items-center gap-1.5 ${
-        wrap ? 'flex-wrap' : 'flex-nowrap'
-      }`}
+      className={`flex items-center gap-1.5 ${wrap ? 'flex-wrap' : 'flex-nowrap'
+        }`}
     >
       <Badge variant={project.has_en ? 'lime' : 'warning'} mono>
         {project.has_en ? t.projects.enReady : t.projects.enPending}
@@ -98,10 +114,42 @@ function LocaleBadges({ project, t, wrap = true }) {
 
 export default function ProjectsManagerClient() {
   const { lang, t } = useDashboardLocale();
-  const [viewMode, setViewMode] = useState('grid');
-  const [search, setSearch] = useState('');
-  const [categoryId, setCategoryId] = useState('all');
-  const [template, setTemplate] = useState('all');
+  const {
+    values,
+    setParam,
+    removeParam,
+    resetParams,
+    scheduleParam,
+    canonicalize,
+  } = useDashboardQueryState(PROJECTS_QUERY_SCHEMA);
+
+  const [searchDraftState, setSearchDraftState] = useState(() => ({
+    syncedUrlSearch: values.search,
+    draft: values.search,
+  }));
+  const search =
+    searchDraftState.syncedUrlSearch === values.search
+      ? searchDraftState.draft
+      : values.search;
+
+  const template = values.template;
+  const viewMode = values.view;
+
+  const setSearch = (nextValue) => {
+    setSearchDraftState({ syncedUrlSearch: values.search, draft: nextValue });
+    scheduleParam('search', nextValue, { delayMs: 250, history: 'replace' });
+  };
+  const clearSearchInput = () => {
+    setSearchDraftState({ syncedUrlSearch: '', draft: '' });
+    setParam('search', '', { history: 'replace' });
+  };
+  const setCategoryId = (nextCategory) =>
+    setParam('category', nextCategory, { history: 'replace' });
+  const setTemplate = (nextTemplate) =>
+    setParam('template', nextTemplate, { history: 'replace' });
+  const setViewMode = (nextView) =>
+    setParam('view', nextView, { history: 'replace' });
+
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
 
@@ -137,7 +185,7 @@ export default function ProjectsManagerClient() {
 
   const totalFromMeta =
     typeof projectsRes?.meta?.total === 'number' &&
-    Number.isFinite(projectsRes.meta.total)
+      Number.isFinite(projectsRes.meta.total)
       ? projectsRes.meta.total
       : null;
 
@@ -150,6 +198,41 @@ export default function ProjectsManagerClient() {
     () => (Array.isArray(categoriesRes?.data) ? categoriesRes.data : []),
     [categoriesRes]
   );
+
+  const isCategoriesAuthoritative =
+    !categoriesLoading &&
+    !categoriesError &&
+    Array.isArray(categoriesRes?.data);
+
+  const categoryValidation = useMemo(
+    () =>
+      resolveAuthoritativeFilterValue(
+        values.category,
+        categories.map((cat) => String(cat.id)),
+        {
+          defaultValue: 'all',
+          isAuthoritative: isCategoriesAuthoritative,
+        }
+      ),
+    [values.category, categories, isCategoriesAuthoritative]
+  );
+  const categoryId = categoryValidation.value;
+
+  useEffect(() => {
+    canonicalize({
+      keys: ['search', 'template', 'view'],
+      history: 'replace',
+    });
+  }, [canonicalize]);
+
+  useEffect(() => {
+    if (!isCategoriesAuthoritative) return;
+    if (categoryValidation.shouldClean) {
+      removeParam('category', { history: 'replace' });
+    } else {
+      canonicalize({ keys: ['category'], history: 'replace' });
+    }
+  }, [isCategoriesAuthoritative, categoryValidation.shouldClean, removeParam, canonicalize]);
 
   const categoryMap = useMemo(() => {
     const map = new Map();
@@ -221,9 +304,8 @@ export default function ProjectsManagerClient() {
   );
 
   const clearFilters = () => {
-    setSearch('');
-    setCategoryId('all');
-    setTemplate('all');
+    setSearchDraftState({ syncedUrlSearch: '', draft: '' });
+    resetParams(['search', 'category', 'template'], { history: 'replace' });
   };
 
   const handleToggleFeatured = async (project) => {
@@ -238,8 +320,8 @@ export default function ProjectsManagerClient() {
     } catch (err) {
       toast.error(
         err?.errors?.featured?.[0] ||
-          err?.message ||
-          t.projects.toasts.featuredError
+        err?.message ||
+        t.projects.toasts.featuredError
       );
     }
   };
@@ -513,7 +595,7 @@ export default function ProjectsManagerClient() {
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={clearSearchInput}
                 aria-label={t.projects.clearSearch}
                 className="studio-focus-ring absolute end-3 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-[var(--studio-muted)] transition-colors hover:text-[var(--studio-accent)]"
               >
@@ -726,16 +808,14 @@ export default function ProjectsManagerClient() {
                         ? t.projects.removeFeatured
                         : t.projects.featureAction
                     }
-                    className={`studio-focus-ring absolute end-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                      project.featured
-                        ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
-                        : 'border-[var(--studio-border-control)] bg-[var(--studio-bg)]/75 text-[var(--studio-text-secondary)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-accent)]'
-                    }`}
+                    className={`studio-focus-ring absolute end-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${project.featured
+                      ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
+                      : 'border-[var(--studio-border-control)] bg-[var(--studio-bg)]/75 text-[var(--studio-text-secondary)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-accent)]'
+                      }`}
                   >
                     <Star
-                      className={`h-3.5 w-3.5 ${
-                        project.featured ? 'fill-current' : ''
-                      }`}
+                      className={`h-3.5 w-3.5 ${project.featured ? 'fill-current' : ''
+                        }`}
                       aria-hidden="true"
                     />
                   </button>
@@ -903,16 +983,14 @@ export default function ProjectsManagerClient() {
                                 ? t.projects.removeFeatured
                                 : t.projects.featureAction
                             }
-                            className={`studio-focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                              project.featured
-                                ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
-                                : 'border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]'
-                            }`}
+                            className={`studio-focus-ring flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${project.featured
+                              ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                              : 'border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]'
+                              }`}
                           >
                             <Star
-                              className={`h-3.5 w-3.5 ${
-                                project.featured ? 'fill-current' : ''
-                              }`}
+                              className={`h-3.5 w-3.5 ${project.featured ? 'fill-current' : ''
+                                }`}
                               aria-hidden="true"
                             />
                           </button>
