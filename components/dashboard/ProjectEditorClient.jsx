@@ -33,6 +33,7 @@ import {
   useUploadProjectGallery,
 } from '@/lib/dashboard-api/hooks';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
+import { useDashboardQueryState } from '@/lib/dashboard/navigation/useDashboardQueryState';
 import { useDashboardLocale } from './i18n';
 import { useNavigationGuard } from './shell/NavigationGuardContext';
 import BlockLibraryPanel from './projects/builder/BlockLibraryPanel';
@@ -85,6 +86,11 @@ import ProjectPreviewDialog from './projects/builder/preview/ProjectPreviewDialo
 import ProjectPublicationDialog from './projects/builder/publication/ProjectPublicationDialog';
 import ProjectSaveRecoveryNotice from './projects/builder/publication/ProjectSaveRecoveryNotice';
 import ProjectValidationSummary from './projects/builder/publication/ProjectValidationSummary';
+import {
+  BUILDER_QUERY_SCHEMA,
+  buildPostCreateProjectUrl,
+  resolveBuilderBlockSelection,
+} from './projects/builder/shared/builderQueryUtils';
 import {
   buildValidationSummary,
   resolvePublicationStatus,
@@ -149,7 +155,18 @@ function ProjectEditorForm({
     markSaveFailed,
   } = useBuilderState(initialProject, { isNew });
 
-  const [activeTab, setActiveTab] = useState('en');
+  const {
+    values: queryValues,
+    searchParams: builderSearchParams,
+    setParam: setQueryParam,
+    setParams: setQueryParams,
+    canonicalize: canonicalizeQuery,
+  } = useDashboardQueryState(BUILDER_QUERY_SCHEMA);
+
+  const activeTab = queryValues.lang;
+  const setActiveTab = (nextLang) =>
+    setQueryParam('lang', nextLang, { history: 'replace' });
+
   const [thumbnailPreview, setThumbnailPreview] = useState(
     initialProject?.thumbnail?.url || null
   );
@@ -164,9 +181,53 @@ function ProjectEditorForm({
   const saveLockRef = useRef(false);
 
   // Phase 6C UI-only workspace state (never touches `state` or `isDirty`)
-  const [selectedBlockId, setSelectedBlockId] = useState(null);
-  const [inspectorTab, setInspectorTab] = useState('project');
-  const [viewport, setViewport] = useState('desktop');
+  const blockResolution = useMemo(
+    () =>
+      resolveBuilderBlockSelection({
+        rawBlockId: queryValues.block,
+        explicitTabParam: builderSearchParams?.get('tab') ?? null,
+        parsedTab: queryValues.tab,
+        blocks: state.blocks,
+        isReady: true,
+      }),
+    [queryValues.block, queryValues.tab, builderSearchParams, state.blocks]
+  );
+
+  const selectedBlockId = blockResolution.selectedBlockId;
+  const inspectorTab = blockResolution.effectiveTab;
+  const setInspectorTab = (nextTab) =>
+    setQueryParam('tab', nextTab, { history: 'push' });
+
+  const viewport = queryValues.viewport;
+  const setViewport = (nextViewport) =>
+    setQueryParam('viewport', nextViewport, { history: 'replace' });
+
+  useEffect(() => {
+    canonicalizeQuery({
+      keys: ['tab', 'lang', 'viewport'],
+      history: 'replace',
+    });
+  }, [canonicalizeQuery]);
+
+  useEffect(() => {
+    if (blockResolution.shouldCleanBlock) {
+      setQueryParams(
+        {
+          block: null,
+          ...(inspectorTab === 'project' ? { tab: null } : {}),
+        },
+        { history: 'replace' }
+      );
+    } else if (blockResolution.shouldSyncTabToBlock) {
+      setQueryParam('tab', 'block', { history: 'replace' });
+    }
+  }, [
+    blockResolution.shouldCleanBlock,
+    blockResolution.shouldSyncTabToBlock,
+    inspectorTab,
+    setQueryParams,
+    setQueryParam,
+  ]);
   const [desktopLibraryOpen, setDesktopLibraryOpen] = useState(true);
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [mobileDrawer, setMobileDrawer] = useState(null); // 'library' | 'inspector' | null
@@ -378,9 +439,11 @@ function ProjectEditorForm({
     if (!result.insertedBlock) return;
 
     setState((prev) => ({ ...prev, blocks: result.blocks }));
-    setSelectedBlockId(result.insertedBlock.id);
     setInsertIndex(null);
-    setInspectorTab('block');
+    setQueryParams(
+      { tab: 'block', block: result.insertedBlock.id },
+      { history: 'replace' }
+    );
     if (isDesktopScreen()) {
       setDesktopInspectorOpen(true);
     } else {
@@ -402,8 +465,10 @@ function ProjectEditorForm({
     });
     if (!result.duplicatedBlock) return;
     setState((prev) => ({ ...prev, blocks: result.blocks }));
-    setSelectedBlockId(result.duplicatedBlock.id);
-    setInspectorTab('block');
+    setQueryParams(
+      { tab: 'block', block: result.duplicatedBlock.id },
+      { history: 'replace' }
+    );
   };
 
   const handleConfirmRemoveBlock = () => {
@@ -415,7 +480,13 @@ function ProjectEditorForm({
     if (result.removed) {
       setState((prev) => ({ ...prev, blocks: result.blocks }));
       if (selectedBlockId === removedId) {
-        setSelectedBlockId(null);
+        setQueryParams(
+          {
+            block: null,
+            ...(inspectorTab === 'project' ? { tab: null } : {}),
+          },
+          { history: 'replace' }
+        );
       }
     }
     setBlockToRemove(null);
@@ -727,14 +798,23 @@ function ProjectEditorForm({
   // ── Save & Publication Handler ──────────────────────────────────────────────
   const handleJumpToValidationTarget = (target) => {
     if (!target) return;
-    setInspectorTab(target.tab || 'project');
+    const nextTab = target.tab || 'project';
+    const hasTargetBlock =
+      target.blockId &&
+      state.blocks.some((b) => String(b.id) === String(target.blockId));
+
+    if (hasTargetBlock) {
+      setQueryParams({ tab: nextTab, block: target.blockId }, { history: 'replace' });
+    } else {
+      setQueryParam('tab', nextTab, { history: 'replace' });
+    }
+
     if (isDesktopScreen()) {
       setDesktopInspectorOpen(true);
     } else {
       setMobileDrawer('inspector');
     }
-    if (target.blockId && state.blocks.some((b) => String(b.id) === String(target.blockId))) {
-      setSelectedBlockId(target.blockId);
+    if (hasTargetBlock) {
       requestAnimationFrame(() => {
         document
           .getElementById(`builder-block-${target.blockId}`)
@@ -835,7 +915,11 @@ function ProjectEditorForm({
           toast.success(successToastFor());
           const createdId = res?.data?.id;
           router.replace(
-            createdId ? `/dashboard/projects/${createdId}` : '/dashboard/projects'
+            buildPostCreateProjectUrl(
+              createdId,
+              typeof window !== 'undefined' ? window.location.search : '',
+              normalizedForValidation.blocks
+            )
           );
         } else {
           if (targetProjectId !== projectId) {
@@ -867,7 +951,13 @@ function ProjectEditorForm({
           markSaveSucceeded(thumbRes?.data || createRes?.data, { overridePublished: false });
           setLastRetryPublishMode(undefined);
           toast.success(successToastFor());
-          router.replace(`/dashboard/projects/${newId}`);
+          router.replace(
+            buildPostCreateProjectUrl(
+              newId,
+              typeof window !== 'undefined' ? window.location.search : '',
+              normalizedForValidation.blocks
+            )
+          );
         } catch (thumbErr) {
           markPartialSaveSucceeded({
             persistedProject: createRes?.data,
@@ -1210,8 +1300,7 @@ function ProjectEditorForm({
             }
             blockMutationsDisabled={blockMutationsDisabled}
             onSelectBlock={(id) => {
-              setSelectedBlockId(id);
-              setInspectorTab('block');
+              setQueryParams({ tab: 'block', block: id }, { history: 'push' });
               if (isDesktopScreen()) {
                 setDesktopInspectorOpen(true);
               }
@@ -1272,8 +1361,7 @@ function ProjectEditorForm({
           selectedBlockId={selectedBlockId}
           blockMutationsDisabled={blockMutationsDisabled}
           onSelectBlock={(id) => {
-            setSelectedBlockId(id);
-            setInspectorTab('block');
+            setQueryParams({ tab: 'block', block: id }, { history: 'push' });
             if (isDesktopScreen()) {
               setDesktopInspectorOpen(true);
             }

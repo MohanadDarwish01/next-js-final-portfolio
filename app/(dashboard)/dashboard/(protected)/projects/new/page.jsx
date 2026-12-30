@@ -1,10 +1,21 @@
+import { Suspense } from 'react';
 import ProjectEditorClient from '@/components/dashboard/ProjectEditorClient';
 import { requireTenantSession } from '@/lib/dashboard-api/guards';
 
 export const instant = false;
 
+function ProjectEditorFallback() {
+  return (
+    <div className="h-64 animate-pulse rounded-2xl border border-white/10 bg-[#11130e]" />
+  );
+}
+
 export default async function DashboardNewProjectPage() {
   await requireTenantSession();
 
-  return <ProjectEditorClient projectId="new" />;
+  return (
+    <Suspense fallback={<ProjectEditorFallback />}>
+      <ProjectEditorClient projectId="new" />
+    </Suspense>
+  );
 }
