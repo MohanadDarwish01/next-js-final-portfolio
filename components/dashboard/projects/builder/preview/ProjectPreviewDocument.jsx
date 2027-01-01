@@ -3,6 +3,7 @@
 import ProjectPreviewHero from './ProjectPreviewHero';
 import ProjectPreviewToc from './ProjectPreviewToc';
 import ProjectPreviewBlock from './ProjectPreviewBlock';
+import { isBlockEmpty } from '../blockMutations';
 import {
   buildPreviewToc,
   getPreviewBlockAnchorId,
@@ -34,6 +35,7 @@ export default function ProjectPreviewDocument({
 }) {
   const theme = resolvePreviewTheme(state.theme_settings);
   const blocks = Array.isArray(state.blocks) ? state.blocks : [];
+  const visibleBlocks = blocks.filter((block) => !isBlockEmpty(block));
   const chapters = Array.isArray(state.chapters) ? state.chapters : [];
   const tags = resolveLocalizedArray(bilingualTags ?? state.tags, previewLang);
   const metrics = resolveLocalizedArray(
@@ -42,7 +44,7 @@ export default function ProjectPreviewDocument({
   );
 
   const tocEntries = buildPreviewToc({
-    blocks,
+    blocks: visibleBlocks,
     chapters,
     lang: previewLang,
     showToc: theme.showToc,
@@ -89,9 +91,9 @@ export default function ProjectPreviewDocument({
       />
 
       {/* Structured Blocks (when present) */}
-      {blocks.length > 0 ? (
+      {visibleBlocks.length > 0 ? (
         <div className="space-y-6">
-          {blocks.map((block, idx) => {
+          {visibleBlocks.map((block, idx) => {
             const anchorId = getPreviewBlockAnchorId(block, idx);
             return (
               <ProjectPreviewBlock
@@ -109,7 +111,7 @@ export default function ProjectPreviewDocument({
             );
           })}
         </div>
-      ) : chapters.length > 0 ? (
+      ) : blocks.length === 0 && chapters.length > 0 ? (
         /* Legacy Chapters Fallback (only when no structured blocks exist) */
         <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-4">
           {chapters.map((chapter, idx) => {

@@ -7,8 +7,8 @@ import {
   Badge,
   Button,
   FieldWrapper,
-  Input,
 } from '../../../ui';
+import ColorPicker from '../../../ui/ColorPicker';
 import { THEME_DISPLAY_DEFAULTS } from '../builderSerializer';
 import {
   ACCENT_PRESETS,
@@ -17,7 +17,6 @@ import {
   isValidThemeHexColor,
   parseCoverOverlay,
   resetThemeSettings,
-  toColorPickerValue,
   updateThemeSettings,
 } from '../shared/themeUtils';
 
@@ -212,50 +211,15 @@ export default function ProjectThemeInspector({
       >
         <div className="space-y-3">
           <FieldWrapper label={copy.accentHexLabel} error={accentError}>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                aria-label={copy.colorPickerAria}
-                value={toColorPickerValue(accentRaw || effectiveAccent)}
-                onChange={(e) => handleAccentChange(e.target.value)}
-                className="studio-focus-ring h-9 w-10 shrink-0 cursor-pointer rounded-lg border border-[var(--studio-border-control)] bg-transparent p-0.5"
-              />
-              <Input
-                dir="ltr"
-                value={accentRaw}
-                onChange={(e) => handleAccentChange(e.target.value)}
-                placeholder={THEME_DISPLAY_DEFAULTS.accentColor}
-                className="h-9 font-mono text-xs"
-              />
-            </div>
+            <ColorPicker
+              value={accentRaw || effectiveAccent}
+              onChange={(next) => handleAccentChange(next)}
+              swatches={ACCENT_PRESETS}
+              allowTransparent={false}
+              isRtl={isRtl}
+              align="end"
+            />
           </FieldWrapper>
-
-          <div className="space-y-1.5">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--studio-muted)] rtl:tracking-normal">
-              {copy.presetsLabel}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {ACCENT_PRESETS.map((hex) => {
-                const selected = accentRaw.toLowerCase() === hex.toLowerCase();
-                return (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-label={hex}
-                    aria-pressed={selected}
-                    title={hex}
-                    onClick={() => handleAccentChange(hex)}
-                    className={`studio-focus-ring h-6 w-6 cursor-pointer rounded-full border transition-transform motion-reduce:transition-none ${
-                      selected
-                        ? 'scale-110 border-white ring-2 ring-white/30'
-                        : 'border-white/20 hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                );
-              })}
-            </div>
-          </div>
         </div>
       </AccordionSection>
 

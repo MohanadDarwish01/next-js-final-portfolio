@@ -127,7 +127,7 @@ export default function BuilderInspector({
       </div>
 
       {/* Tab Panels */}
-      <div className="flex-1 overflow-y-auto p-3.5">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3.5 pb-24">
         <div
           id={`${baseId}-panel-block`}
           role="tabpanel"

@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Columns2,
   GalleryHorizontal,
+  GripVertical,
   Heading,
   Image as ImageIcon,
   LayoutGrid,
@@ -18,12 +19,14 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Input } from '../../ui';
+
 import { useDashboardLocale } from '../../i18n';
 import {
   BUILDER_LIMITS,
   PUBLIC_ROADMAP_BLOCKS,
   SUPPORTED_BLOCK_REGISTRY,
 } from './blockRegistry';
+import { STUDIO_DND_MIME } from './blockMutations';
 
 export const BLOCK_ICONS = {
   full_image: ImageIcon,
@@ -169,18 +172,34 @@ export default function BlockLibraryPanel({
                       key={def.type}
                       type="button"
                       disabled={insertionDisabled}
+                      draggable={!insertionDisabled}
+                      onDragStart={(e) => {
+                        if (insertionDisabled) {
+                          e.preventDefault();
+                          return;
+                        }
+                        e.dataTransfer.setData(STUDIO_DND_MIME.LIBRARY_TYPE, def.type);
+                        e.dataTransfer.effectAllowed = 'copy';
+                      }}
                       onClick={() => onAddBlock?.(def.type, insertIndex)}
-                      className="studio-focus-ring flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface-input)] px-2.5 py-2 text-start transition-colors hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-accent-soft)]/30 disabled:cursor-not-allowed disabled:opacity-45"
+                      className={`studio-focus-ring flex w-full items-center justify-between gap-2 rounded-lg border border-[#242B24] bg-[#121612] px-2.5 py-2 text-start transition-colors hover:border-[#A8FF35]/60 hover:bg-[#A8FF35]/10 disabled:cursor-not-allowed disabled:opacity-45 ${insertionDisabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
+                        }`}
                     >
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-elevated)] text-[var(--studio-accent)]">
+                      <span className="flex min-w-0 items-center gap-2">
+                        {!insertionDisabled && (
+                          <GripVertical
+                            className="h-3.5 w-3.5 shrink-0 text-[#6B736B]"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#242B24] bg-[#141A14] text-[#A8FF35]">
                           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                         </span>
                         <span className="min-w-0">
-                          <span className="block truncate text-xs font-semibold text-[var(--studio-text)]">
+                          <span className="block truncate text-xs font-semibold text-white">
                             {def.label[lang] || def.label.en}
                           </span>
-                          <span className="block truncate font-mono text-[10px] text-[var(--studio-muted)]">
+                          <span className="block truncate font-mono text-[10px] text-[#9CA39C]">
                             {def.type}
                           </span>
                         </span>
@@ -208,9 +227,8 @@ export default function BlockLibraryPanel({
               {ws.roadmapTitle} ({filteredRoadmap.length})
             </span>
             <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
-                roadmapOpen ? 'rotate-180' : ''
-              }`}
+              className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${roadmapOpen ? 'rotate-180' : ''
+                }`}
               aria-hidden="true"
             />
           </button>

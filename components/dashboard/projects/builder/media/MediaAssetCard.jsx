@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Badge } from '../../../ui';
+import { STUDIO_DND_MIME } from '../blockMutations';
 
 function formatUsageLabel(usage, copy, isRtl) {
   if (!usage || !usage.inventoryTrusted || usage.status === 'unknown') {
@@ -54,9 +55,26 @@ export default function MediaAssetCard({
       : 'neutral';
   const usageLabel = formatUsageLabel(usage, copy, isRtl);
 
+  const canDrag = Boolean(item?.id) && !busy;
+
+  const handleDragStart = (e) => {
+    if (!canDrag) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData(STUDIO_DND_MIME.MEDIA_ID, String(item.id));
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
   if (viewMode === 'table') {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-bg)]/50 p-2">
+      <div
+        draggable={canDrag}
+        onDragStart={handleDragStart}
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-bg)]/50 p-2 ${
+          canDrag ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="h-10 w-12 shrink-0 overflow-hidden rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-input)]">
             {isBroken ? (
@@ -68,6 +86,7 @@ export default function MediaAssetCard({
               <img
                 src={item.url}
                 alt={`Media #${item.id}`}
+                draggable={false}
                 onError={() => setFailedUrl(item.url)}
                 className="h-full w-full object-cover"
               />
@@ -144,7 +163,13 @@ export default function MediaAssetCard({
   }
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-bg)]/50">
+    <div
+      draggable={canDrag}
+      onDragStart={handleDragStart}
+      className={`flex flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-bg)]/50 ${
+        canDrag ? 'cursor-grab active:cursor-grabbing' : ''
+      }`}
+    >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--studio-surface-input)]">
         {isBroken ? (
           <div className="flex h-full w-full items-center justify-center text-[var(--studio-muted)]">
@@ -155,6 +180,7 @@ export default function MediaAssetCard({
           <img
             src={item.url}
             alt={`Media #${item.id}`}
+            draggable={false}
             onError={() => setFailedUrl(item.url)}
             className="h-full w-full object-cover"
           />

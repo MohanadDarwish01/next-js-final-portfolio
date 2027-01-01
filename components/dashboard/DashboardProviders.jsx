@@ -1,10 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 
-export default function DashboardProviders({ children }) {
+export default function DashboardProviders({ children, fontClass = '' }) {
+  useEffect(() => {
+    if (!fontClass) return;
+    const classes = [...fontClass.split(/\s+/).filter(Boolean), 'font-cairo'];
+    document.body.classList.add(...classes);
+    return () => {
+      document.body.classList.remove(...classes);
+    };
+  }, [fontClass]);
   const [queryClient] = useState(
     () =>
       new QueryClient({

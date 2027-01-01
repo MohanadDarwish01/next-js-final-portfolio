@@ -8,6 +8,7 @@ import { resolveLocalizedText } from '../shared/previewUtils';
 
 export default function ProjectPreviewDialog({
   open = false,
+  inline = false,
   isNew = false,
   state,
   bilingualTags,
@@ -34,7 +35,7 @@ export default function ProjectPreviewDialog({
   }, [onClose]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
 
     const previouslyFocused =
       document.activeElement instanceof HTMLElement
@@ -87,24 +88,14 @@ export default function ProjectPreviewDialog({
         previouslyFocused.focus();
       }
     };
-  }, [open]);
+  }, [open, inline]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!open || (!inline && typeof document === 'undefined')) return null;
 
   const title = resolveLocalizedText(state?.title, previewLang);
 
-  return createPortal(
-    <div
-      data-dashboard-theme="studio"
-      dir={isRtl ? 'rtl' : 'ltr'}
-      role="dialog"
-      aria-modal="true"
-      aria-label={
-        t?.builder?.preview?.title || (isRtl ? 'معاينة المشروع' : 'Project Preview')
-      }
-      ref={dialogRef}
-      className="fixed inset-0 z-[1000] flex flex-col bg-[var(--studio-bg)]"
-    >
+  const previewContent = (
+    <>
       <ProjectPreviewToolbar
         title={title}
         isNew={isNew}
@@ -121,7 +112,7 @@ export default function ProjectPreviewDialog({
 
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-x-auto overflow-y-auto px-4 py-6 sm:px-6 sm:py-8"
+        className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-y-contain px-4 py-6 sm:px-6 sm:py-8"
       >
         <ProjectPreviewDocument
           state={state}
@@ -147,6 +138,34 @@ export default function ProjectPreviewDialog({
           }
         />
       </div>
+    </>
+  );
+
+  if (inline) {
+    return (
+      <div
+        data-dashboard-theme="studio"
+        dir={isRtl ? 'rtl' : 'ltr'}
+        className="flex min-h-0 flex-1 flex-col bg-[var(--studio-bg)] lg:hidden"
+      >
+        {previewContent}
+      </div>
+    );
+  }
+
+  return createPortal(
+    <div
+      data-dashboard-theme="studio"
+      dir={isRtl ? 'rtl' : 'ltr'}
+      role="dialog"
+      aria-modal="true"
+      aria-label={
+        t?.builder?.preview?.title || (isRtl ? 'معاينة المشروع' : 'Project Preview')
+      }
+      ref={dialogRef}
+      className="fixed inset-0 z-[1000] flex flex-col bg-[var(--studio-bg)]"
+    >
+      {previewContent}
     </div>,
     document.body
   );

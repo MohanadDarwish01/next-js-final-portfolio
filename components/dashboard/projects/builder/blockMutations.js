@@ -169,6 +169,79 @@ export function moveBlockMediaReference(blocks = [], blockId, index, delta) {
 }
 
 
+export const STUDIO_DND_MIME = {
+  BLOCK_INDEX: 'application/x-studio-block-index',
+  LIBRARY_TYPE: 'application/x-studio-library-type',
+  MEDIA_ID: 'application/x-studio-media-id',
+};
+
+export function reorderBlockToIndex(blocks = [], fromIndex, toIndex) {
+  if (
+    !Array.isArray(blocks) ||
+    fromIndex < 0 ||
+    fromIndex >= blocks.length ||
+    toIndex < 0 ||
+    toIndex >= blocks.length ||
+    fromIndex === toIndex
+  ) {
+    return blocks;
+  }
+  const next = [...blocks];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next.map((block, idx) => ({ ...block, order: idx }));
+}
+
+export function insertBlockAtIndex(blocks = [], newBlock, index) {
+  const safeIndex = Math.max(0, Math.min(index, blocks.length));
+  const next = [...blocks];
+  next.splice(safeIndex, 0, newBlock);
+  return next.map((block, idx) => ({ ...block, order: idx }));
+}
+
+/**
+ * Check whether a block has no meaningful persisted content, media, or embed URL.
+ * - `divider` is intentionally visual-only, so it is NOT considered empty.
+ * - Unknown/unsupported blocks are NOT considered empty (to protect data integrity).
+ */
+export function isBlockEmpty(block) {
+  if (!block || typeof block !== 'object') return true;
+  if (block.type === 'divider') return false;
+
+  const hasMedia = Array.isArray(block.mediaIds) && block.mediaIds.length > 0;
+  const hasEmbed =
+    typeof block.embedUrl === 'string' && block.embedUrl.trim().length > 0;
+
+  if (hasMedia || hasEmbed) return false;
+
+  const content = block.content || {};
+  const locales = [content.en, content.ar].filter(
+    (loc) => loc && typeof loc === 'object'
+  );
+
+  for (const loc of locales) {
+    for (const val of Object.values(loc)) {
+      if (typeof val === 'string' && val.trim().length > 0) return false;
+      if (Array.isArray(val) && val.length > 0) return false;
+    }
+  }
+
+  // Only treat known supported block types as safely empty
+  const KNOWN_EMPTY_CHECKABLE = new Set([
+    'full_image',
+    'split_media_text',
+    'image_grid',
+    'carousel',
+    'heading_text',
+    'color_palette',
+    'metrics_strip',
+    'video_embed',
+    'prototype_embed',
+  ]);
+
+  return KNOWN_EMPTY_CHECKABLE.has(block.type);
+}
+
 export function insertBlockAt(
   blocks = [],
   type,

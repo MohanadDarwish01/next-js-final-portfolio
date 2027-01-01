@@ -26,18 +26,18 @@ export default function ProjectPreviewToolbar({
 
   const statusBadge = isDirty
     ? {
-        variant: 'warning',
-        label: copy.unsaved || (isRtl ? 'تغييرات غير محفوظة' : 'Unsaved Changes'),
-      }
+      variant: 'warning',
+      label: copy.unsaved || (isRtl ? 'تغييرات غير محفوظة' : 'Unsaved Changes'),
+    }
     : isNew
       ? {
-          variant: 'neutral',
-          label: copy.unsavedDraft || (isRtl ? 'مسودة جديدة' : 'New Draft'),
-        }
+        variant: 'neutral',
+        label: copy.unsavedDraft || (isRtl ? 'مسودة جديدة' : 'New Draft'),
+      }
       : {
-          variant: 'lime',
-          label: copy.saved || (isRtl ? 'محفوظ' : 'Saved'),
-        };
+        variant: 'lime',
+        label: copy.saved || (isRtl ? 'محفوظ' : 'Saved'),
+      };
 
   return (
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2.5 sm:px-5">
@@ -72,7 +72,7 @@ export default function ProjectPreviewToolbar({
       <div
         role="group"
         aria-label={copy.viewportLabel || (isRtl ? 'حجم العرض' : 'Preview viewport')}
-        className="inline-flex items-center rounded-lg border border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] p-0.5"
+        className="hidden sm:inline-flex items-center rounded-lg border border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] p-0.5"
       >
         {VIEWPORTS.map((vp) => {
           const Icon = vp.icon;
@@ -85,11 +85,10 @@ export default function ProjectPreviewToolbar({
               aria-pressed={active}
               title={vp.label}
               onClick={() => onViewportChange?.(vp.id)}
-              className={`studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors sm:w-8 ${
-                active
-                  ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
-                  : 'text-[var(--studio-muted)] hover:text-[var(--studio-text)]'
-              }`}
+              className={`studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors sm:w-8 ${active
+                ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                : 'text-[var(--studio-muted)] hover:text-[var(--studio-text)]'
+                }`}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -110,11 +109,10 @@ export default function ProjectPreviewToolbar({
               type="button"
               aria-pressed={previewLang === loc}
               onClick={() => onPreviewLangChange?.(loc)}
-              className={`studio-focus-ring cursor-pointer rounded-md px-2.5 py-1 font-mono text-[11px] font-bold uppercase transition-colors ${
-                previewLang === loc
-                  ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
-                  : 'text-[var(--studio-muted)] hover:text-[var(--studio-text)]'
-              }`}
+              className={`studio-focus-ring cursor-pointer rounded-md px-2.5 py-1 font-mono text-[11px] font-bold uppercase transition-colors ${previewLang === loc
+                ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
+                : 'text-[var(--studio-muted)] hover:text-[var(--studio-text)]'
+                }`}
             >
               {loc}
             </button>

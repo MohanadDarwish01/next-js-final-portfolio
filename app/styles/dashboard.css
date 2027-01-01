@@ -1,3 +1,19 @@
+/* Cairo font scope for Studio Dashboard & body-portaled modals (overrides --font-en/--font-ar/--font-sans including rtl:font-sans) */
+.font-cairo,
+[data-dashboard-theme='studio'] {
+  --font-en: var(--font-cairo);
+  --font-ar: var(--font-cairo);
+  --font-sans: var(--font-cairo), system-ui, sans-serif;
+}
+
+.font-cairo,
+.font-cairo button,
+.font-cairo input,
+.font-cairo textarea,
+.font-cairo select {
+  font-family: var(--font-cairo), system-ui, sans-serif;
+}
+
 /* Isolated Studio Dashboard Theme — strictly scoped to [data-dashboard-theme="studio"] */
 [data-dashboard-theme='studio'] {
   /* Core Surfaces */
