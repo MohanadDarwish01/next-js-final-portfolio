@@ -14,6 +14,7 @@ export function Dropdown({
   disabled = false,
   ariaLabel,
   emptyLabel = '',
+  align = 'start',
   className = '',
 }) {
   const generatedId = useId();
@@ -171,26 +172,26 @@ export function Dropdown({
           open && activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined
         }
         onClick={handleToggle}
-        className={`studio-focus-ring flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-[var(--studio-surface-input)] px-3.5 text-start text-xs font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-[#090C09] px-3.5 text-start text-xs font-medium transition-all duration-150 focus:outline-none focus:border-[#A8FF35] focus:ring-1 focus:ring-[#A8FF35]/30 disabled:cursor-not-allowed disabled:opacity-50 ${
           LeftIcon ? 'ps-10' : ''
         } ${
           open
-            ? 'border-[var(--studio-border-strong)] bg-[var(--studio-accent-soft)]/30 text-[var(--studio-text)] ring-2 ring-[var(--studio-focus-accent-ring)]'
-            : 'border-[var(--studio-border-control)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-border-hover)] hover:text-[var(--studio-text)]'
+            ? 'border-[#A8FF35] text-white ring-1 ring-[#A8FF35]/30'
+            : 'border-[#242B24] text-[#E5E9E5] hover:border-[#3A463A]'
         }`}
       >
         {LeftIcon && (
           <LeftIcon
             aria-hidden="true"
             className={`pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors ${
-              open ? 'text-[var(--studio-accent)]' : 'text-[var(--studio-muted)]'
+              open ? 'text-[#A8FF35]' : 'text-[#9CA39C]'
             }`}
           />
         )}
 
         <span
           className={`truncate ${
-            selected ? 'text-[var(--studio-text)]' : 'text-[var(--studio-muted)]'
+            selected ? 'text-[#E5E9E5]' : 'text-[#6B736B]'
           }`}
         >
           {selected ? selected.label : placeholder}
@@ -198,8 +199,8 @@ export function Dropdown({
 
         <ChevronDown
           aria-hidden="true"
-          className={`h-4 w-4 shrink-0 text-[var(--studio-muted)] transition-transform duration-200 motion-reduce:transition-none ${
-            open ? 'rotate-180 text-[var(--studio-accent)]' : ''
+          className={`h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
+            open ? 'rotate-180 text-[#A8FF35]' : 'text-[#9CA39C]'
           }`}
         />
       </button>
@@ -226,14 +227,16 @@ export function Dropdown({
                 ? { duration: 0 }
                 : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
             }
-            className={`absolute start-0 z-50 w-full min-w-[180px] overflow-hidden rounded-xl border border-[var(--studio-border-hover)] bg-[var(--studio-surface-elevated)]/95 p-1.5 shadow-[0_18px_45px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl ${
+            className={`absolute ${
+              align === 'end' ? 'end-0' : 'start-0'
+            } z-[1100] w-full min-w-[180px] overflow-hidden rounded-xl border border-[#242B24] bg-[#111511] p-1 shadow-2xl ${
               openUpward ? 'bottom-full mb-2' : 'top-full mt-2'
             }`}
           >
             <ul className="max-h-60 space-y-0.5 overflow-y-auto">
               {normalized.length === 0 ? (
                 emptyLabel ? (
-                  <li className="px-3 py-2.5 text-center text-xs text-[var(--studio-muted)]">
+                  <li className="px-3 py-2.5 text-center text-xs text-[#9CA39C]">
                     {emptyLabel}
                   </li>
                 ) : null
@@ -257,17 +260,17 @@ export function Dropdown({
                         onClick={() => handleSelect(opt.value)}
                         className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-start text-xs transition-colors ${
                           isSelected
-                            ? 'bg-[var(--studio-accent-soft)] font-semibold text-[var(--studio-accent)]'
+                            ? 'bg-[#A8FF35]/12 font-semibold text-[#A8FF35]'
                             : isHighlighted
-                              ? 'bg-[var(--studio-ghost-hover)] text-[var(--studio-text)]'
-                              : 'text-[var(--studio-text-secondary)] hover:bg-[var(--studio-ghost-hover)] hover:text-[var(--studio-text)]'
+                              ? 'bg-[#1A211A] text-white'
+                              : 'text-[#D1D5D1] hover:bg-[#1A211A] hover:text-white'
                         }`}
                       >
                         <span className="truncate">{opt.label}</span>
                         {isSelected && (
                           <Check
                             aria-hidden="true"
-                            className="h-3.5 w-3.5 shrink-0 text-[var(--studio-accent)]"
+                            className="h-3.5 w-3.5 shrink-0 text-[#A8FF35]"
                           />
                         )}
                       </button>

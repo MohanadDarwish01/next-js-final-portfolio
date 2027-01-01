@@ -20,17 +20,6 @@ export default function BuilderTimelineStrip({
 
   const handleChipClick = (blockId) => {
     onSelectBlock?.(blockId);
-    const el = document.getElementById(`builder-block-${blockId}`);
-    if (el) {
-      const reduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      el.scrollIntoView({
-        behavior: reduced ? 'auto' : 'smooth',
-        block: 'nearest',
-        inline: 'nearest',
-      });
-    }
   };
 
   return (
@@ -51,11 +40,10 @@ export default function BuilderTimelineStrip({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleChipClick(block.id)}
-                className={`studio-focus-ring inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
-                    : 'border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-border-hover)]'
-                }`}
+                className={`studio-focus-ring inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${active
+                  ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                  : 'border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-border-hover)]'
+                  }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span dir="ltr" className="font-mono text-[10px] font-bold">
@@ -76,7 +64,7 @@ export default function BuilderTimelineStrip({
         leftIcon={Plus}
         disabled={atLimit || blockMutationsDisabled}
         onClick={onAddClick}
-        className="shrink-0"
+        className="shrink-0 flex lg:hidden "
       >
         {ws.addBlock}
       </Button>

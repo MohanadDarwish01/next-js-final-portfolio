@@ -1,14 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   ChevronLeft,
   ChevronRight,
   ImageOff,
+  Images,
+  Loader2,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import { useDashboardLocale } from '../../../i18n';
-import { DEFAULT_BLOCK_LAYOUT, getBlockDefinition } from '../blockRegistry';
+import {
+  BUILDER_LIMITS,
+  DEFAULT_BLOCK_LAYOUT,
+  getBlockDefinition,
+} from '../blockRegistry';
+import { STUDIO_DND_MIME } from '../blockMutations';
 import { isValidHexColor } from '../builderValidation';
 
 const WIDTH_CLASS = {
@@ -41,18 +52,183 @@ const ALIGN_CLASS = {
   end: 'text-end',
 };
 
-function MediaFrame({ mediaId, mediaById, alt = '', ratio = '16/9', mb }) {
+function MediaFrame({
+  mediaId,
+  mediaById,
+  alt = '',
+  ratio = '16/9',
+  mb,
+  slotIndex = null,
+  readOnly = false,
+  isNew = false,
+  isUploading = false,
+  disabled = false,
+  multiple = false,
+  blockMutationsDisabled = false,
+  onDropMediaId = null,
+  onOpenPicker = null,
+  onUploadFiles = null,
+}) {
   const [failedUrl, setFailedUrl] = useState(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const effectiveDisabled = disabled || blockMutationsDisabled;
+  const canDropMedia =
+    !readOnly && !effectiveDisabled && typeof onDropMediaId === 'function';
+  const canDropFiles =
+    !readOnly &&
+    !isNew &&
+    !isUploading &&
+    !effectiveDisabled &&
+    typeof onUploadFiles === 'function';
+
+  const dropHandlers =
+    canDropMedia || canDropFiles
+      ? {
+        onDragOver: (e) => {
+          const types = e.dataTransfer?.types;
+          if (!types) return;
+          const isStudioMedia = canDropMedia && types.includes(STUDIO_DND_MIME.MEDIA_ID);
+          const isExternalFile = canDropFiles && types.includes('Files');
+          if (!isStudioMedia && !isExternalFile) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'copy';
+          if (!isDragOver) setIsDragOver(true);
+        },
+        onDragLeave: (e) => {
+          if (e.currentTarget.contains(e.relatedTarget)) return;
+          setIsDragOver(false);
+        },
+        onDrop: (e) => {
+          setIsDragOver(false);
+          if (effectiveDisabled) return;
+
+          const rawId = e.dataTransfer?.getData(STUDIO_DND_MIME.MEDIA_ID);
+          if (rawId && canDropMedia) {
+            e.preventDefault();
+            e.stopPropagation();
+            const parsedId = Number(rawId);
+            if (Number.isInteger(parsedId) && parsedId >= 1) {
+              onDropMediaId(parsedId, slotIndex);
+            }
+            return;
+          }
+
+          if (canDropFiles && e.dataTransfer?.files?.length > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            onUploadFiles(e.dataTransfer.files);
+          }
+        },
+      }
+      : {};
+
+  const dragHighlightClass = isDragOver
+    ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)]/30 ring-2 ring-[var(--studio-accent)]/30'
+    : '';
 
   if (mediaId === undefined || mediaId === null) {
+    if (readOnly) {
+      return (
+        <div
+          className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--studio-border-dashed)] bg-[var(--studio-bg)]/50 p-6 text-xs text-[var(--studio-muted)] ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
+            }`}
+        >
+          <ImageOff className="h-5 w-5 opacity-40" aria-hidden="true" />
+          <span>{mb.noImageSelected}</span>
+        </div>
+      );
+    }
+
+    const uploadDisabled = isNew || isUploading || effectiveDisabled;
+    const pickerDisabled = isNew || effectiveDisabled;
+
     return (
       <div
-        className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--studio-border-dashed)] bg-[var(--studio-bg)]/70 p-6 text-xs text-[var(--studio-muted)] ${
-          RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
-        }`}
+        {...dropHandlers}
+        onClick={(e) => e.stopPropagation()}
+        className={`flex w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--studio-border-dashed)] bg-[var(--studio-surface-elevated)]/60 p-5 text-center transition-colors ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
+          } ${dragHighlightClass}`}
       >
-        <ImageOff className="h-6 w-6 opacity-50" aria-hidden="true" />
-        <span>{mb.noImageSelected}</span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          multiple={multiple}
+          disabled={uploadDisabled}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const files = e.target.files;
+            if (files && files.length > 0) {
+              onUploadFiles?.(files);
+            }
+            e.target.value = '';
+          }}
+          className="sr-only"
+          aria-hidden="true"
+          tabIndex={-1}
+        />
+
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-bg)]/80 text-[var(--studio-accent)]">
+          {isUploading ? (
+            <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : (
+            <ImageOff className="h-5 w-5 opacity-75" aria-hidden="true" />
+          )}
+        </div>
+
+        <div className="max-w-xs space-y-1">
+          <p className="text-xs font-bold text-[var(--studio-text)]">
+            {mb.addImageHeadline || 'Add an image'}
+          </p>
+          <p className="text-[11px] leading-relaxed text-[var(--studio-muted)]">
+            {isNew
+              ? mb.addImageSaveFirst || 'Save as draft first to upload gallery images.'
+              : mb.addImageHint ||
+              'Drag from Media tab or computer · JPG, PNG, WebP · Max 5 MB'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            disabled={uploadDisabled}
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+            className="studio-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--studio-accent)] px-3 py-1.5 text-[11px] font-bold text-[#080A08] transition-colors hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isUploading ? (
+              <Loader2
+                className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {isUploading
+                ? mb.uploadingImage || 'Uploading...'
+                : mb.uploadImage || 'Upload Image'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={pickerDisabled}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPicker?.();
+            }}
+            className="studio-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] px-3 py-1.5 text-[11px] font-semibold text-[var(--studio-text-secondary)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Images className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{mb.chooseFromGallery || 'Choose from Gallery'}</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -60,12 +236,28 @@ function MediaFrame({ mediaId, mediaById, alt = '', ratio = '16/9', mb }) {
   const asset = mediaById.get(Number(mediaId));
   const isFailed = Boolean(asset?.url && failedUrl === asset.url);
 
+  if (!asset?.url && isUploading && !readOnly) {
+    return (
+      <div
+        {...dropHandlers}
+        className={`flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--studio-border-dashed)] bg-[var(--studio-surface-elevated)]/60 p-6 text-xs text-[var(--studio-muted)] ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
+          }`}
+      >
+        <Loader2
+          className="h-5 w-5 animate-spin text-[var(--studio-accent)] motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <span>{mb.uploadingImage || 'Uploading...'}</span>
+      </div>
+    );
+  }
+
   if (!asset?.url || isFailed) {
     return (
       <div
-        className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-[var(--studio-warning-border)] bg-[var(--studio-warning-soft)]/30 p-6 text-xs text-[var(--studio-warning)] ${
-          RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
-        }`}
+        {...dropHandlers}
+        className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-[var(--studio-warning-border)] bg-[var(--studio-warning-soft)]/30 p-6 text-xs text-[var(--studio-warning)] transition-colors ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
+          } ${dragHighlightClass}`}
       >
         <AlertTriangle className="h-5 w-5" aria-hidden="true" />
         <span>
@@ -77,14 +269,15 @@ function MediaFrame({ mediaId, mediaById, alt = '', ratio = '16/9', mb }) {
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-lg border border-[var(--studio-border)] bg-[var(--studio-bg)] ${
-        RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
-      }`}
+      {...dropHandlers}
+      className={`relative w-full overflow-hidden rounded-lg border border-[var(--studio-border)] bg-[var(--studio-bg)] transition-colors ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
+        } ${dragHighlightClass}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={asset.url}
         alt={alt}
+        draggable={false}
         onError={() => setFailedUrl(asset.url)}
         className="h-full w-full object-cover"
       />
@@ -96,8 +289,18 @@ export default function MediaBlockCanvasRenderer({
   block,
   editingLang = 'en',
   mediaById = new Map(),
+  readOnly = false,
+  isNew = false,
+  isUploading = false,
+  disabled = false,
+  blockMutationsDisabled = false,
+  onDropMediaId = null,
+  onOpenPicker = null,
+  onUploadFiles = null,
+  onMoveMedia = null,
+  onRemoveMedia = null,
 }) {
-  const { t } = useDashboardLocale();
+  const { isRtl, t } = useDashboardLocale();
   const mb = t.builder.mediaBlocks;
   const [slideIdx, setSlideIdx] = useState(0);
 
@@ -135,6 +338,16 @@ export default function MediaBlockCanvasRenderer({
           alt={content.alt || ''}
           ratio={ratioKey}
           mb={mb}
+          slotIndex={0}
+          readOnly={readOnly}
+          isNew={isNew}
+          isUploading={isUploading}
+          disabled={disabled}
+          multiple={false}
+          blockMutationsDisabled={blockMutationsDisabled}
+          onDropMediaId={onDropMediaId}
+          onOpenPicker={onOpenPicker}
+          onUploadFiles={onUploadFiles}
         />
         {content.caption && (
           <p className="text-xs text-[var(--studio-muted)]">{content.caption}</p>
@@ -148,9 +361,8 @@ export default function MediaBlockCanvasRenderer({
       <div
         dir={editingLang === 'ar' ? 'rtl' : 'ltr'}
         style={bgStyle}
-        className={`grid grid-cols-1 items-center rounded-lg @md:grid-cols-2 ${widthClass} ${gapClass} ${
-          validBg ? 'p-3' : ''
-        }`}
+        className={`grid grid-cols-1 items-center rounded-lg @md:grid-cols-2 ${widthClass} ${gapClass} ${validBg ? 'p-3' : ''
+          }`}
       >
         <MediaFrame
           mediaId={mediaIds[0]}
@@ -158,6 +370,16 @@ export default function MediaBlockCanvasRenderer({
           alt={content.heading || ''}
           ratio={ratioKey}
           mb={mb}
+          slotIndex={0}
+          readOnly={readOnly}
+          isNew={isNew}
+          isUploading={isUploading}
+          disabled={disabled}
+          multiple={false}
+          blockMutationsDisabled={blockMutationsDisabled}
+          onDropMediaId={onDropMediaId}
+          onOpenPicker={onOpenPicker}
+          onUploadFiles={onUploadFiles}
         />
         <div className={`space-y-2 ${alignClass}`}>
           {content.heading ? (
@@ -180,11 +402,24 @@ export default function MediaBlockCanvasRenderer({
   }
 
   if (block.type === 'image_grid') {
+    const validCount = mediaIds.length;
+    if (readOnly && validCount === 0 && !content.heading && !content.caption) {
+      return null;
+    }
+
+    const gridCols =
+      validCount === 1
+        ? 'grid-cols-1'
+        : validCount === 2
+          ? 'grid-cols-1 @sm:grid-cols-2'
+          : 'grid-cols-1 @sm:grid-cols-2 @lg:grid-cols-3';
+    const canAddMore = !readOnly && validCount < BUILDER_LIMITS.maxMediaPerBlock;
+
     return (
       <div
         dir={editingLang === 'ar' ? 'rtl' : 'ltr'}
         style={bgStyle}
-        className={`rounded-lg ${widthClass} ${spaceYClass} ${validBg ? 'p-3' : ''} ${alignClass}`}
+        className={`@container rounded-lg ${widthClass} ${spaceYClass} ${validBg ? 'p-3' : ''} ${alignClass}`}
       >
         {content.heading && (
           <h4 className="text-sm font-bold text-[var(--studio-text)]">
@@ -192,19 +427,144 @@ export default function MediaBlockCanvasRenderer({
           </h4>
         )}
 
-        {mediaIds.length === 0 ? (
-          <MediaFrame mediaId={null} mediaById={mediaById} ratio="16/9" mb={mb} />
+        {validCount === 0 ? (
+          readOnly ? null : (
+            <MediaFrame
+              mediaId={null}
+              mediaById={mediaById}
+              ratio="16/9"
+              mb={mb}
+              slotIndex={null}
+              readOnly={readOnly}
+              isNew={isNew}
+              isUploading={isUploading}
+              disabled={disabled}
+              multiple={true}
+              blockMutationsDisabled={blockMutationsDisabled}
+              onDropMediaId={onDropMediaId}
+              onOpenPicker={onOpenPicker}
+              onUploadFiles={onUploadFiles}
+            />
+          )
         ) : (
-          <div className={`grid grid-cols-1 @md:grid-cols-2 ${gapClass}`}>
-            {mediaIds.map((id, idx) => (
-              <MediaFrame
-                key={`${id}-${idx}`}
-                mediaId={id}
-                mediaById={mediaById}
-                ratio={ratioKey}
-                mb={mb}
-              />
-            ))}
+          <div className="space-y-3">
+            {/* Mobile & Tablet Stacked Media Item Rows (< lg, editor only) */}
+            {!readOnly && (
+              <div className="flex flex-col gap-2 lg:hidden">
+                {mediaIds.map((id, idx) => {
+                  const asset = mediaById.get(id);
+                  const thumbUrl = asset?.thumbnail_url || asset?.url;
+                  const actionsDisabled = disabled || blockMutationsDisabled;
+                  return (
+                    <div
+                      key={`mob-${id}-${idx}`}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#242B24] bg-[#0B0E0B] p-2.5"
+                    >
+                      <div className="relative h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-[#242B24] bg-[#141A14]">
+                        {thumbUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={thumbUrl}
+                            alt={asset?.alt || `#${id}`}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[#6B736B]">
+                            <ImageOff className="h-4 w-4" aria-hidden="true" />
+                          </div>
+                        )}
+                        <span className="absolute bottom-1.5 start-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                          #{id}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0 || actionsDisabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onMoveMedia?.(idx, -1);
+                          }}
+                          aria-label={isRtl ? 'تحريك لأعلى' : 'Move Up'}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#D1D5D1] transition-colors hover:border-[#3A463A] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === mediaIds.length - 1 || actionsDisabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onMoveMedia?.(idx, 1);
+                          }}
+                          aria-label={isRtl ? 'تحريك لأسفل' : 'Move Down'}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#D1D5D1] transition-colors hover:border-[#3A463A] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionsDisabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemoveMedia?.(id);
+                          }}
+                          aria-label={isRtl ? 'حذف' : 'Delete'}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-red-500/40 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Desktop Grid (or Read-Only Preview Grid) */}
+            <div className={`${readOnly ? 'grid' : 'hidden lg:grid'} ${gridCols} ${gapClass}`}>
+              {mediaIds.map((id, idx) => (
+                <MediaFrame
+                  key={`${id}-${idx}`}
+                  mediaId={id}
+                  mediaById={mediaById}
+                  ratio={ratioKey}
+                  mb={mb}
+                  slotIndex={idx}
+                  readOnly={readOnly}
+                  isNew={isNew}
+                  isUploading={isUploading}
+                  disabled={disabled}
+                  multiple={true}
+                  blockMutationsDisabled={blockMutationsDisabled}
+                  onDropMediaId={onDropMediaId}
+                  onOpenPicker={onOpenPicker}
+                  onUploadFiles={onUploadFiles}
+                />
+              ))}
+            </div>
+
+            {canAddMore && (
+              <div className="w-full">
+                <MediaFrame
+                  mediaId={null}
+                  mediaById={mediaById}
+                  ratio="auto"
+                  mb={mb}
+                  slotIndex={null}
+                  readOnly={readOnly}
+                  isNew={isNew}
+                  isUploading={isUploading}
+                  disabled={disabled}
+                  multiple={true}
+                  blockMutationsDisabled={blockMutationsDisabled}
+                  onDropMediaId={onDropMediaId}
+                  onOpenPicker={onOpenPicker}
+                  onUploadFiles={onUploadFiles}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -217,6 +577,10 @@ export default function MediaBlockCanvasRenderer({
 
   if (block.type === 'carousel') {
     const safeIdx = mediaIds.length > 0 ? Math.min(slideIdx, mediaIds.length - 1) : 0;
+    const canAddMore =
+      !readOnly &&
+      mediaIds.length > 0 &&
+      mediaIds.length < BUILDER_LIMITS.maxMediaPerBlock;
 
     return (
       <div
@@ -236,6 +600,16 @@ export default function MediaBlockCanvasRenderer({
             mediaById={mediaById}
             ratio={ratioKey}
             mb={mb}
+            slotIndex={mediaIds.length > 0 ? safeIdx : null}
+            readOnly={readOnly}
+            isNew={isNew}
+            isUploading={isUploading}
+            disabled={disabled}
+            multiple={true}
+            blockMutationsDisabled={blockMutationsDisabled}
+            onDropMediaId={onDropMediaId}
+            onOpenPicker={onOpenPicker}
+            onUploadFiles={onUploadFiles}
           />
 
           {mediaIds.length > 1 && (
@@ -262,11 +636,10 @@ export default function MediaBlockCanvasRenderer({
                     aria-label={`${mb.slideLabel} ${i + 1}`}
                     aria-current={i === safeIdx ? 'true' : undefined}
                     onClick={() => setSlideIdx(i)}
-                    className={`h-1.5 cursor-pointer rounded-full transition-all motion-reduce:transition-none ${
-                      i === safeIdx
-                        ? 'w-5 bg-[var(--studio-accent)]'
-                        : 'w-1.5 bg-white/20 hover:bg-white/40'
-                    }`}
+                    className={`h-1.5 cursor-pointer rounded-full transition-all motion-reduce:transition-none ${i === safeIdx
+                      ? 'w-5 bg-[var(--studio-accent)]'
+                      : 'w-1.5 bg-white/20 hover:bg-white/40'
+                      }`}
                   />
                 ))}
               </div>
@@ -282,6 +655,24 @@ export default function MediaBlockCanvasRenderer({
             </div>
           )}
         </div>
+
+        {canAddMore && (
+          <MediaFrame
+            mediaId={null}
+            mediaById={mediaById}
+            ratio="auto"
+            mb={mb}
+            slotIndex={null}
+            isNew={isNew}
+            isUploading={isUploading}
+            disabled={disabled}
+            multiple={true}
+            blockMutationsDisabled={blockMutationsDisabled}
+            onDropMediaId={onDropMediaId}
+            onOpenPicker={onOpenPicker}
+            onUploadFiles={onUploadFiles}
+          />
+        )}
 
         {content.caption && (
           <p className="text-xs text-[var(--studio-muted)]">{content.caption}</p>

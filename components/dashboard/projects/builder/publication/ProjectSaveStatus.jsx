@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { Badge } from '../../../ui';
 
 const STATUS_META = {
-  not_saved_yet: { variant: 'neutral', dot: false, spin: false },
+  not_saved_yet: { variant: 'neutral', dot: true, spin: false },
   all_saved: { variant: 'lime', dot: false, spin: false, icon: 'check' },
   unsaved_changes: { variant: 'warning', dot: true, spin: false },
   validation_failed: { variant: 'danger', dot: false, spin: false, icon: 'alert' },
@@ -25,7 +25,13 @@ export default function ProjectSaveStatus({
   const label = labels[status] || status;
 
   return (
-    <span role="status" aria-live="polite" className="inline-flex shrink-0 items-center">
+    <span
+      role="status"
+      aria-live="polite"
+      title={label}
+      aria-label={label}
+      className="inline-flex shrink-0 items-center"
+    >
       <Badge variant={meta.variant} dot={meta.dot}>
         {meta.spin && (
           <Loader2

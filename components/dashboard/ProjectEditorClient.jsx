@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   BookOpen,
   Camera,
@@ -41,23 +42,32 @@ import BuilderCanvas from './projects/builder/BuilderCanvas';
 import BuilderInspector from './projects/builder/BuilderInspector';
 import BuilderTimelineStrip from './projects/builder/BuilderTimelineStrip';
 import BuilderTopBar from './projects/builder/BuilderTopBar';
+import MobileBottomNav from './projects/builder/MobileBottomNav';
 import {
   addLocaleListItem,
   duplicateBlockAt,
   insertBlockAt,
+  isBlockEmpty,
   moveBlockAt,
   moveBlockMediaReference,
   moveLocaleListItem,
   removeBlockById,
   removeBlockMediaReference,
   removeLocaleListItem,
+  reorderBlockToIndex,
   updateBlockContent,
   updateBlockEmbedUrl,
   updateBlockLayout,
   updateBlockMediaIds,
   updateLocaleListItem,
 } from './projects/builder/blockMutations';
-import { isSupportedBlockType } from './projects/builder/blockRegistry';
+import {
+  BUILDER_LIMITS,
+  getBlockDefinition,
+  isSupportedBlockType,
+} from './projects/builder/blockRegistry';
+import { useBuilderShortcuts } from './projects/builder/useBuilderShortcuts';
+import ShortcutsModal from './projects/builder/ShortcutsModal';
 import {
   buildProjectFormDataPayload,
   buildProjectJsonPayload,
@@ -71,6 +81,7 @@ import {
 } from './projects/builder/builderValidation';
 import {
   analyzeMediaUsage,
+  buildMediaUsageMap,
   buildReorderedGalleryIds,
   isCoverReplacementBlocked,
   parsePositiveMediaId,
@@ -86,6 +97,7 @@ import ProjectPreviewDialog from './projects/builder/preview/ProjectPreviewDialo
 import ProjectPublicationDialog from './projects/builder/publication/ProjectPublicationDialog';
 import ProjectSaveRecoveryNotice from './projects/builder/publication/ProjectSaveRecoveryNotice';
 import ProjectValidationSummary from './projects/builder/publication/ProjectValidationSummary';
+import ProjectMediaPicker from './projects/builder/shared/ProjectMediaPicker';
 import {
   BUILDER_QUERY_SCHEMA,
   buildPostCreateProjectUrl,
@@ -231,10 +243,54 @@ function ProjectEditorForm({
   const [desktopLibraryOpen, setDesktopLibraryOpen] = useState(true);
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [mobileDrawer, setMobileDrawer] = useState(null); // 'library' | 'inspector' | null
+  const [mobileTab, setMobileTab] = useState('canvas'); // 'blocks' | 'canvas' | 'inspector' | 'media'
   const [insertIndex, setInsertIndex] = useState(null);
   const [blockToRemove, setBlockToRemove] = useState(null);
   const [loadedEmbedPreviews, setLoadedEmbedPreviews] = useState({});
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [uploadingBlockId, setUploadingBlockId] = useState(null);
+  const [uploadedMediaCache, setUploadedMediaCache] = useState([]);
+  const [pickerBlockId, setPickerBlockId] = useState(null);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const pastBlocksRef = useRef([]);
+  const futureBlocksRef = useRef([]);
+  const lastBlocksRef = useRef(state.blocks);
+  const isApplyingHistoryRef = useRef(false);
+
+  useEffect(() => {
+    if (isApplyingHistoryRef.current) {
+      isApplyingHistoryRef.current = false;
+      lastBlocksRef.current = state.blocks;
+      return;
+    }
+    if (state.blocks !== lastBlocksRef.current) {
+      pastBlocksRef.current = [
+        ...pastBlocksRef.current.slice(-29),
+        lastBlocksRef.current,
+      ];
+      futureBlocksRef.current = [];
+      lastBlocksRef.current = state.blocks;
+    }
+  }, [state.blocks]);
+
+  const handleUndoBlocks = () => {
+    if (blockMutationsDisabled || pastBlocksRef.current.length === 0) return;
+    const prevBlocks = pastBlocksRef.current[pastBlocksRef.current.length - 1];
+    pastBlocksRef.current = pastBlocksRef.current.slice(0, -1);
+    futureBlocksRef.current = [...futureBlocksRef.current.slice(-29), state.blocks];
+    isApplyingHistoryRef.current = true;
+    setState((prev) => ({ ...prev, blocks: prevBlocks }));
+  };
+
+  const handleRedoBlocks = () => {
+    if (blockMutationsDisabled || futureBlocksRef.current.length === 0) return;
+    const nextBlocks = futureBlocksRef.current[futureBlocksRef.current.length - 1];
+    futureBlocksRef.current = futureBlocksRef.current.slice(0, -1);
+    pastBlocksRef.current = [...pastBlocksRef.current.slice(-29), state.blocks];
+    isApplyingHistoryRef.current = true;
+    setState((prev) => ({ ...prev, blocks: nextBlocks }));
+  };
 
   const createProject = useCreateProject();
   const updateProject = useUpdateProject(projectId);
@@ -337,19 +393,65 @@ function ProjectEditorForm({
   const validMediaIds = useMemo(() => {
     if (isNew) return new Set();
     const ids = new Set();
+    uploadedMediaCache.forEach((m) => ids.add(Number(m.id)));
     (liveGallery || []).forEach((m) => ids.add(Number(m.id)));
     if (persistedThumbnail?.id) ids.add(Number(persistedThumbnail.id));
     return ids;
-  }, [isNew, liveGallery, persistedThumbnail]);
+  }, [isNew, uploadedMediaCache, liveGallery, persistedThumbnail]);
 
   const mediaById = useMemo(() => {
     const map = new Map();
+    uploadedMediaCache.forEach((m) => {
+      if (m?.id && m?.url) map.set(Number(m.id), m);
+    });
     (liveGallery || []).forEach((m) => map.set(Number(m.id), m));
     if (persistedThumbnail?.id && persistedThumbnail?.url) {
       map.set(Number(persistedThumbnail.id), persistedThumbnail);
     }
     return map;
-  }, [liveGallery, persistedThumbnail]);
+  }, [uploadedMediaCache, liveGallery, persistedThumbnail]);
+
+  const pickerGallery = useMemo(() => {
+    const byId = new Map();
+    uploadedMediaCache.forEach((m) => {
+      if (m?.id && m?.url) byId.set(Number(m.id), m);
+    });
+    (liveGallery || []).forEach((m) => {
+      if (m?.id) byId.set(Number(m.id), m);
+    });
+    return Array.from(byId.values());
+  }, [uploadedMediaCache, liveGallery]);
+
+  const pickerBlock = useMemo(
+    () =>
+      pickerBlockId
+        ? state.blocks.find((b) => String(b.id) === String(pickerBlockId)) || null
+        : null,
+    [pickerBlockId, state.blocks]
+  );
+
+  const pickerUsedIds = useMemo(() => {
+    const usageMap = buildMediaUsageMap(pickerGallery, {
+      blocks: state.blocks,
+      chapters: state.chapters,
+      thumbnail: persistedThumbnail,
+      persistedBlocks: baselineState.blocks,
+      persistedChapters: baselineState.chapters,
+      persistedThumbnail,
+    });
+    const used = new Set();
+    usageMap.forEach((info, id) => {
+      if (info?.isInUse) used.add(Number(id));
+    });
+    return used;
+  }, [
+    pickerGallery,
+    state.blocks,
+    state.chapters,
+    persistedThumbnail,
+    baselineState.blocks,
+    baselineState.chapters,
+  ]);
 
   const effectiveCategoryId =
     state.project_category_id || (isNew && categories[0] ? String(categories[0].id) : '');
@@ -405,11 +507,20 @@ function ProjectEditorForm({
   }, [errors]);
 
   // ── Panel Toggle Handlers ───────────────────────────────────────────────────
+  const handleMobileTabChange = (nextTab) => {
+    setMobileTab(nextTab);
+    setMobileDrawer(null);
+    if (nextTab === 'inspector' && inspectorTab === 'media') {
+      setInspectorTab('block');
+    }
+  };
+
   const handleToggleLibrary = () => {
     if (isDesktopScreen()) {
       setDesktopLibraryOpen((v) => !v);
     } else {
-      setMobileDrawer((cur) => (cur === 'library' ? null : 'library'));
+      setMobileDrawer(null);
+      setMobileTab((cur) => (cur === 'blocks' ? 'canvas' : 'blocks'));
     }
   };
 
@@ -417,7 +528,8 @@ function ProjectEditorForm({
     if (isDesktopScreen()) {
       setDesktopInspectorOpen((v) => !v);
     } else {
-      setMobileDrawer((cur) => (cur === 'inspector' ? null : 'inspector'));
+      setMobileDrawer(null);
+      setMobileTab((cur) => (cur === 'inspector' ? 'canvas' : 'inspector'));
     }
   };
 
@@ -426,7 +538,8 @@ function ProjectEditorForm({
     if (isDesktopScreen()) {
       setDesktopLibraryOpen(true);
     } else {
-      setMobileDrawer('library');
+      setMobileDrawer(null);
+      setMobileTab('blocks');
     }
   };
 
@@ -448,6 +561,7 @@ function ProjectEditorForm({
       setDesktopInspectorOpen(true);
     } else {
       setMobileDrawer(null);
+      setMobileTab('canvas');
     }
   };
 
@@ -457,6 +571,201 @@ function ProjectEditorForm({
     });
     if (!result.moved) return;
     setState((prev) => ({ ...prev, blocks: result.blocks }));
+  };
+
+  const handleReorderBlock = (fromIndex, toIndex) => {
+    if (blockMutationsDisabled) return;
+    setState((prev) => ({
+      ...prev,
+      blocks: reorderBlockToIndex(prev.blocks, fromIndex, toIndex),
+    }));
+  };
+
+  const handleDropMediaOnBlock = (blockId, mediaId) => {
+    if (blockMutationsDisabled || isMediaBusy) return;
+    const targetBlock = state.blocks.find((b) => String(b.id) === String(blockId));
+    if (!targetBlock) return;
+    const isMulti =
+      targetBlock.type === 'image_grid' || targetBlock.type === 'carousel';
+    const maxMedia = isMulti ? BUILDER_LIMITS.maxMediaPerBlock : 1;
+    const numericId = Number(mediaId);
+    if (!Number.isInteger(numericId) || numericId < 1) return;
+
+    setState((prev) => {
+      const latestBlock = prev.blocks.find(
+        (b) => String(b.id) === String(blockId)
+      );
+      if (!latestBlock) return prev;
+      const current = Array.isArray(latestBlock.mediaIds)
+        ? latestBlock.mediaIds
+        : [];
+      const nextMediaIds = isMulti
+        ? current.some((id) => Number(id) === numericId)
+          ? current
+          : [...current, numericId]
+        : [numericId];
+
+      return {
+        ...prev,
+        blocks: updateBlockMediaIds(prev.blocks, blockId, nextMediaIds, maxMedia, {
+          validMediaIds,
+        }),
+      };
+    });
+    setQueryParams({ tab: 'block', block: blockId }, { history: 'replace' });
+  };
+
+  const handleOpenPickerForBlock = (blockId) => {
+    if (blockMutationsDisabled || (isNew && !createdProjectId)) return;
+    setQueryParams({ tab: 'block', block: blockId }, { history: 'replace' });
+    setPickerBlockId(blockId);
+  };
+
+  const handleUploadFilesForPicker = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length || (isNew && !createdProjectId) || isSaving || isMediaBusy) {
+      return [];
+    }
+
+    const validFiles = [];
+    for (const file of files) {
+      const check = validateImageFile(file);
+      if (!check.valid) {
+        const reason =
+          check.code === 'FILE_TOO_LARGE'
+            ? t.builder.imageTooLarge
+            : t.builder.imageInvalidMime;
+        toast.error(`${file.name}: ${reason}`);
+        return [];
+      }
+      validFiles.push(file);
+    }
+
+    if (!validFiles.length) return [];
+
+    const prevIds = new Set(pickerGallery.map((m) => Number(m.id)));
+    try {
+      const res = await uploadGallery.mutateAsync(validFiles);
+      const updatedGallery = Array.isArray(res?.data?.gallery)
+        ? res.data.gallery
+        : [];
+      if (updatedGallery.length > 0) {
+        setUploadedMediaCache((prev) => {
+          const byId = new Map(prev.map((item) => [Number(item.id), item]));
+          updatedGallery.forEach((item) => {
+            if (item?.id) byId.set(Number(item.id), item);
+          });
+          return Array.from(byId.values());
+        });
+      }
+      const newIds = updatedGallery
+        .map((m) => Number(m.id))
+        .filter((id) => Number.isInteger(id) && id >= 1 && !prevIds.has(id));
+      toast.success(
+        newIds.length > 1
+          ? `${newIds.length} images uploaded.`
+          : t.builder.media.uploadSuccess
+      );
+      return newIds;
+    } catch (err) {
+      toast.error(err?.message || t.builder.media.uploadFailed);
+      return [];
+    }
+  };
+
+  const handleUploadFilesToBlock = async (blockId, fileList) => {
+    const files = Array.from(fileList || []);
+    if (
+      !files.length ||
+      (isNew && !createdProjectId) ||
+      blockMutationsDisabled ||
+      isSaving ||
+      isMediaBusy
+    ) {
+      return;
+    }
+
+    const targetBlock = state.blocks.find((b) => String(b.id) === String(blockId));
+    if (!targetBlock) return;
+
+    const isMulti =
+      targetBlock.type === 'image_grid' || targetBlock.type === 'carousel';
+    const maxMedia = isMulti ? BUILDER_LIMITS.maxMediaPerBlock : 1;
+
+    const validFiles = [];
+    for (const file of files) {
+      const check = validateImageFile(file);
+      if (!check.valid) {
+        const reason =
+          check.code === 'FILE_TOO_LARGE'
+            ? t.builder.imageTooLarge
+            : t.builder.imageInvalidMime;
+        toast.error(`${file.name}: ${reason}`);
+        return;
+      }
+      validFiles.push(file);
+    }
+
+    if (!validFiles.length) return;
+
+    const filesToUpload = isMulti ? validFiles : [validFiles[0]];
+    const prevIds = new Set((liveGallery || []).map((m) => Number(m.id)));
+    setUploadingBlockId(blockId);
+    try {
+      const res = await uploadGallery.mutateAsync(filesToUpload);
+      const updatedGallery = Array.isArray(res?.data?.gallery)
+        ? res.data.gallery
+        : [];
+      if (updatedGallery.length > 0) {
+        setUploadedMediaCache((prev) => {
+          const byId = new Map(prev.map((item) => [Number(item.id), item]));
+          updatedGallery.forEach((item) => {
+            if (item?.id) byId.set(Number(item.id), item);
+          });
+          return Array.from(byId.values());
+        });
+      }
+      const newIds = updatedGallery
+        .map((m) => Number(m.id))
+        .filter((id) => Number.isInteger(id) && id >= 1 && !prevIds.has(id));
+
+      if (newIds.length > 0) {
+        const nextValidMediaIds = new Set([...validMediaIds, ...newIds]);
+        setState((prev) => {
+          const latestBlock = prev.blocks.find(
+            (b) => String(b.id) === String(blockId)
+          );
+          if (!latestBlock) return prev;
+          const current = Array.isArray(latestBlock.mediaIds)
+            ? latestBlock.mediaIds
+            : [];
+          const nextMediaIds = isMulti
+            ? [...current, ...newIds]
+            : [newIds[0]];
+
+          return {
+            ...prev,
+            blocks: updateBlockMediaIds(
+              prev.blocks,
+              blockId,
+              nextMediaIds,
+              maxMedia,
+              { validMediaIds: nextValidMediaIds }
+            ),
+          };
+        });
+        setQueryParams({ tab: 'block', block: blockId }, { history: 'replace' });
+      }
+      toast.success(
+        newIds.length > 1
+          ? `${newIds.length} images uploaded and added.`
+          : t.builder.media.uploadSuccess
+      );
+    } catch (err) {
+      toast.error(err?.message || t.builder.media.uploadFailed);
+    } finally {
+      setUploadingBlockId(null);
+    }
   };
 
   const handleDuplicateBlock = (index) => {
@@ -471,9 +780,9 @@ function ProjectEditorForm({
     );
   };
 
-  const handleConfirmRemoveBlock = () => {
-    if (!blockToRemove) return;
-    const removedId = blockToRemove.id;
+  const removeBlockImmediately = (block) => {
+    if (!block || blockMutationsDisabled) return;
+    const removedId = block.id;
     const result = removeBlockById(state.blocks, removedId, {
       hasUnsupportedBlocks: blockMutationsDisabled,
     });
@@ -489,6 +798,20 @@ function ProjectEditorForm({
         );
       }
     }
+  };
+
+  const handleRequestRemoveBlock = (block) => {
+    if (!block || blockMutationsDisabled) return;
+    if (isBlockEmpty(block)) {
+      removeBlockImmediately(block);
+      return;
+    }
+    setBlockToRemove(block);
+  };
+
+  const handleConfirmRemoveBlock = () => {
+    if (!blockToRemove) return;
+    removeBlockImmediately(blockToRemove);
     setBlockToRemove(null);
   };
 
@@ -773,6 +1096,9 @@ function ProjectEditorForm({
     setMediaDeleteError(null);
     try {
       await deleteMedia.mutateAsync(currentItem.id);
+      setUploadedMediaCache((prev) =>
+        prev.filter((item) => Number(item.id) !== Number(currentItem.id))
+      );
       toast.success(t.builder.media.deleteSuccess);
       setMediaToDelete(null);
     } catch (err) {
@@ -781,6 +1107,27 @@ function ProjectEditorForm({
       toast.error(msg);
     }
   };
+
+  const handleCancelClick = () => {
+    if (isSaving || isMediaBusy) return;
+    if (!isDirty) {
+      router.push('/dashboard/projects');
+      return;
+    }
+    setShowCancelConfirm(true);
+  };
+
+  useEffect(() => {
+    if (!showCancelConfirm) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowCancelConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showCancelConfirm]);
 
   const handleBackNavigation = (e) => {
     if (
@@ -812,7 +1159,8 @@ function ProjectEditorForm({
     if (isDesktopScreen()) {
       setDesktopInspectorOpen(true);
     } else {
-      setMobileDrawer('inspector');
+      setMobileDrawer(null);
+      setMobileTab('inspector');
     }
     if (hasTargetBlock) {
       requestAnimationFrame(() => {
@@ -1075,6 +1423,84 @@ function ProjectEditorForm({
     isDirty,
   });
 
+  useBuilderShortcuts({
+    enabled:
+      !previewOpen &&
+      !publishDialogMode &&
+      !blockToRemove &&
+      !mediaToDelete &&
+      !pickerBlockId &&
+      !showCancelConfirm &&
+      !shortcutsOpen &&
+      !mobileDrawer,
+    blockMutationsDisabled,
+    selectedBlockId,
+    onSave: () => handleSave(isNew && !createdProjectId ? false : undefined),
+    onDuplicateSelected: () => {
+      if (!selectedBlockId) return;
+      const idx = state.blocks.findIndex((b) => b.id === selectedBlockId);
+      if (idx !== -1) handleDuplicateBlock(idx);
+    },
+    onMoveSelected: (delta) => {
+      if (!selectedBlockId) return;
+      const idx = state.blocks.findIndex((b) => b.id === selectedBlockId);
+      if (idx !== -1) handleMoveBlock(idx, delta);
+    },
+    onRequestRemoveSelected: () => {
+      if (selectedBlock) handleRequestRemoveBlock(selectedBlock);
+    },
+    onSelectAdjacentBlock: (delta) => {
+      if (state.blocks.length === 0) return;
+      const currentIdx = selectedBlockId
+        ? state.blocks.findIndex((b) => b.id === selectedBlockId)
+        : -1;
+      const nextIdx =
+        currentIdx === -1
+          ? delta > 0
+            ? 0
+            : state.blocks.length - 1
+          : Math.max(0, Math.min(currentIdx + delta, state.blocks.length - 1));
+      const nextBlock = state.blocks[nextIdx];
+      if (nextBlock) {
+        setQueryParams({ tab: 'block', block: nextBlock.id }, { history: 'replace' });
+      }
+    },
+    onDeselectBlock: () => {
+      if (!selectedBlockId) return;
+      setQueryParams(
+        {
+          block: null,
+          ...(inspectorTab === 'block' ? { tab: 'project' } : {}),
+        },
+        { history: 'replace' }
+      );
+    },
+    onUndo: handleUndoBlocks,
+    onRedo: handleRedoBlocks,
+    onToggleShortcuts: () => setShortcutsOpen((prev) => !prev),
+    onTogglePreview: () => {
+      if (isDesktopScreen()) {
+        setPreviewOpen((prev) => !prev);
+      } else {
+        setMobileTab((cur) => (cur === 'preview' ? 'canvas' : 'preview'));
+      }
+    },
+    onToggleLibrary: handleToggleLibrary,
+    onToggleInspector: handleToggleInspector,
+    onSwitchInspectorTab: (tabIndex) => {
+      const tabs = ['block', 'project', 'theme', 'media'];
+      const targetTab = tabs[tabIndex];
+      if (!targetTab) return;
+      setInspectorTab(targetTab);
+      if (isDesktopScreen()) {
+        setDesktopInspectorOpen(true);
+      } else {
+        setMobileDrawer(null);
+        setMobileTab('inspector');
+      }
+    },
+  });
+
   // ── Inspector Slots (Single Instance, Preserving All Existing Controls) ─────
   const projectSlot = (
     <ProjectSettingsInspector
@@ -1163,7 +1589,7 @@ function ProjectEditorForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden"
+      className="flex flex-col gap-3 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-hidden"
     >
       {/* Warnings & Errors Banner */}
       {(partialSavePending ||
@@ -1171,48 +1597,48 @@ function ProjectEditorForm({
         hasUnresolvedMediaWarning ||
         formError ||
         validationSummary.total > 0) && (
-        <div className="shrink-0 space-y-2">
-          <ProjectSaveRecoveryNotice
-            visible={partialSavePending}
-            createdProjectId={createdProjectId}
-            retryWillPublish={lastRetryPublishMode === true}
-            isPending={isSaving && pendingAction === 'retry'}
-            disabled={isSaving || isMediaBusy}
-            onRetry={() => {
-              if (lastRetryPublishMode === true) {
-                setPublishDialogMode('publish');
-                return;
-              }
-              handleSave(
-                typeof lastRetryPublishMode === 'boolean'
-                  ? lastRetryPublishMode
-                  : baselineState.is_published,
-                'retry'
-              );
-            }}
-            t={t}
-          />
-          {hasUnsupportedWarning && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-              <span>{t.builder.unsupportedBlockWarning}</span>
-            </div>
-          )}
-          {hasUnresolvedMediaWarning && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-              <span>{t.builder.unresolvedMediaWarning}</span>
-            </div>
-          )}
-          <ProjectValidationSummary
-            summary={validationSummary}
-            formError={formError}
-            onJumpToTarget={handleJumpToValidationTarget}
-            isRtl={isRtl}
-            t={t}
-          />
-        </div>
-      )}
+          <div className="shrink-0 space-y-2">
+            <ProjectSaveRecoveryNotice
+              visible={partialSavePending}
+              createdProjectId={createdProjectId}
+              retryWillPublish={lastRetryPublishMode === true}
+              isPending={isSaving && pendingAction === 'retry'}
+              disabled={isSaving || isMediaBusy}
+              onRetry={() => {
+                if (lastRetryPublishMode === true) {
+                  setPublishDialogMode('publish');
+                  return;
+                }
+                handleSave(
+                  typeof lastRetryPublishMode === 'boolean'
+                    ? lastRetryPublishMode
+                    : baselineState.is_published,
+                  'retry'
+                );
+              }}
+              t={t}
+            />
+            {hasUnsupportedWarning && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <span>{t.builder.unsupportedBlockWarning}</span>
+              </div>
+            )}
+            {hasUnresolvedMediaWarning && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <span>{t.builder.unresolvedMediaWarning}</span>
+              </div>
+            )}
+            <ProjectValidationSummary
+              summary={validationSummary}
+              formError={formError}
+              onJumpToTarget={handleJumpToValidationTarget}
+              isRtl={isRtl}
+              t={t}
+            />
+          </div>
+        )}
 
       {/* Mobile/Tablet Drawer Backdrop */}
       {mobileDrawer && (
@@ -1224,47 +1650,69 @@ function ProjectEditorForm({
       )}
 
       {/* 4-Zone Visual Builder Workspace */}
-      <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
-        <BuilderTopBar
-          title={
-            isNew && !createdProjectId
-              ? state.title[activeTab] || ws.untitledProject
-              : state.title[activeTab] || `Edit: ${createdProjectId || projectId}`
-          }
-          isNew={isNew && !createdProjectId}
-          isPublished={Boolean(baselineState.is_published)}
-          publicationStatus={publicationStatus}
-          saveStatus={saveStatus}
-          isSaving={isSaving || isMediaBusy}
-          editingLang={activeTab}
-          onEditingLangChange={setActiveTab}
-          viewport={viewport}
-          onViewportChange={setViewport}
-          libraryOpen={desktopLibraryOpen || mobileDrawer === 'library'}
-          inspectorOpen={desktopInspectorOpen || mobileDrawer === 'inspector'}
-          onToggleLibrary={handleToggleLibrary}
-          onToggleInspector={handleToggleInspector}
-          onPreviewClick={() => setPreviewOpen(true)}
-          onBackClick={handleBackNavigation}
-          onSaveDraft={() => handleSave(false, 'draft')}
-          onOpenPublish={() => setPublishDialogMode('publish')}
-          onSaveChanges={() => handleSave(true, 'changes')}
-          onOpenUnpublish={() => setPublishDialogMode('unpublish')}
-        />
-
-        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:overflow-hidden">
-          {/* Single BlockLibraryPanel instance: desktop rail OR mobile/tablet slide-over */}
-          <div
-            role={mobileDrawer === 'library' ? 'dialog' : undefined}
-            aria-modal={mobileDrawer === 'library' ? 'true' : undefined}
-            aria-label={mobileDrawer === 'library' ? ws.libraryTitle : undefined}
-            className={
-              mobileDrawer === 'library'
-                ? 'fixed inset-y-0 start-0 z-40 w-[min(88vw,320px)] bg-[var(--studio-bg)] p-3 shadow-2xl lg:static lg:z-auto lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 lg:bg-transparent lg:p-0 lg:shadow-none xl:w-72'
-                : desktopLibraryOpen
-                  ? 'hidden lg:block lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 xl:w-72'
-                  : 'hidden'
+      <div className="-mx-3 -mt-3 -mb-3 flex h-[calc(100dvh-56px)] flex-col overflow-hidden bg-[#0B0E0B] sm:-mx-4 sm:-mt-4 sm:-mb-4 lg:mx-0 lg:mt-0 lg:mb-0 lg:h-auto lg:min-h-0 lg:flex-1 lg:gap-3 lg:bg-transparent">
+        <div className={mobileTab === 'preview' ? 'hidden shrink-0 lg:block' : 'shrink-0'}>
+          <BuilderTopBar
+            title={
+              isNew && !createdProjectId
+                ? state.title[activeTab] || ws.untitledProject
+                : state.title[activeTab] || `Edit: ${createdProjectId || projectId}`
             }
+            isNew={isNew && !createdProjectId}
+            isPublished={Boolean(baselineState.is_published)}
+            publicationStatus={publicationStatus}
+            saveStatus={saveStatus}
+            isSaving={isSaving || isMediaBusy}
+            editingLang={activeTab}
+            onEditingLangChange={setActiveTab}
+            viewport={viewport}
+            onViewportChange={setViewport}
+            libraryOpen={desktopLibraryOpen || mobileDrawer === 'library' || mobileTab === 'blocks'}
+            inspectorOpen={desktopInspectorOpen || mobileDrawer === 'inspector' || mobileTab === 'inspector'}
+            onToggleLibrary={handleToggleLibrary}
+            onToggleInspector={handleToggleInspector}
+            onPreviewClick={() => setPreviewOpen(true)}
+            onShortcutsClick={() => setShortcutsOpen(true)}
+            onCancelClick={handleCancelClick}
+            onBackClick={handleBackNavigation}
+            onSaveDraft={() => handleSave(false, 'draft')}
+            onOpenPublish={() => setPublishDialogMode('publish')}
+            onSaveChanges={() => handleSave(true, 'changes')}
+            onOpenUnpublish={() => setPublishDialogMode('unpublish')}
+          />
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row lg:gap-3">
+          {mobileTab === 'preview' && (
+            <ProjectPreviewDialog
+              inline
+              open={true}
+              isNew={isNew && !createdProjectId}
+              state={state}
+              bilingualTags={normalizedForValidation.tags}
+              bilingualMetrics={normalizedForValidation.metrics}
+              coverUrl={thumbnailPreview || persistedThumbnail?.url || null}
+              mediaById={mediaById}
+              isDirty={isDirty}
+              initialLang={activeTab}
+              initialViewport={viewport}
+              isRtl={isRtl}
+              onClose={() => handleMobileTabChange('canvas')}
+              t={t}
+            />
+          )}
+
+          {/* Single BlockLibraryPanel instance: desktop rail OR mobile/tablet tab (< lg) */}
+          <div
+            className={`${
+              mobileTab === 'blocks'
+                ? 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
+                : 'hidden'
+            } ${
+              desktopLibraryOpen
+                ? 'lg:flex lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 lg:flex-col lg:p-0 xl:w-72'
+                : 'lg:hidden'
+            }`}
           >
             <BlockLibraryPanel
               blocksCount={state.blocks.length}
@@ -1274,56 +1722,79 @@ function ProjectEditorForm({
               onAddBlock={handleAddBlock}
               onClose={() => {
                 setMobileDrawer(null);
+                setMobileTab('canvas');
                 if (isDesktopScreen()) setDesktopLibraryOpen(false);
               }}
             />
           </div>
 
-          <BuilderCanvas
-            blocks={state.blocks}
-            selectedBlockId={selectedBlockId}
-            viewport={viewport}
-            editingLang={activeTab}
-            mediaById={mediaById}
-            projectTheme={state.theme_settings}
-            loadedEmbedPreviews={loadedEmbedPreviews}
-            onLoadEmbedPreview={(blockId, previewUrl) =>
-              setLoadedEmbedPreviews((prev) => ({ ...prev, [blockId]: previewUrl }))
-            }
-            onUnloadEmbedPreview={(blockId) =>
-              setLoadedEmbedPreviews((prev) => {
-                if (!prev[blockId]) return prev;
-                const next = { ...prev };
-                delete next[blockId];
-                return next;
-              })
-            }
-            blockMutationsDisabled={blockMutationsDisabled}
-            onSelectBlock={(id) => {
-              setQueryParams({ tab: 'block', block: id }, { history: 'push' });
-              if (isDesktopScreen()) {
-                setDesktopInspectorOpen(true);
-              }
-            }}
-            onMoveBlock={handleMoveBlock}
-            onDuplicateBlock={handleDuplicateBlock}
-            onRequestRemoveBlock={(block) => setBlockToRemove(block)}
-            onQuickAddBlock={handleAddBlock}
-            onInsertAtIndex={(idx) => openLibraryForInsertion(idx)}
-          />
-
-          {/* Single BuilderInspector instance: desktop rail OR mobile/tablet slide-over */}
           <div
-            role={mobileDrawer === 'inspector' ? 'dialog' : undefined}
-            aria-modal={mobileDrawer === 'inspector' ? 'true' : undefined}
-            aria-label={mobileDrawer === 'inspector' ? ws.inspectorTitle : undefined}
             className={
-              mobileDrawer === 'inspector'
-                ? 'fixed inset-y-0 end-0 z-40 w-[min(92vw,380px)] bg-[var(--studio-bg)] p-3 shadow-2xl lg:static lg:z-auto lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:bg-transparent lg:p-0 lg:shadow-none xl:w-96'
-                : desktopInspectorOpen
-                  ? 'hidden lg:block lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 xl:w-96'
-                  : 'hidden'
+              mobileTab === 'canvas'
+                ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2.5 lg:p-0'
+                : 'hidden lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col lg:overflow-hidden'
             }
+          >
+            <BuilderCanvas
+              blocks={state.blocks}
+              selectedBlockId={selectedBlockId}
+              viewport={viewport}
+              editingLang={activeTab}
+              mediaById={mediaById}
+              projectTheme={state.theme_settings}
+              loadedEmbedPreviews={loadedEmbedPreviews}
+              onLoadEmbedPreview={(blockId, previewUrl) =>
+                setLoadedEmbedPreviews((prev) => ({ ...prev, [blockId]: previewUrl }))
+              }
+              onUnloadEmbedPreview={(blockId) =>
+                setLoadedEmbedPreviews((prev) => {
+                  if (!prev[blockId]) return prev;
+                  const next = { ...prev };
+                  delete next[blockId];
+                  return next;
+                })
+              }
+              blockMutationsDisabled={blockMutationsDisabled}
+              isNew={isNew && !createdProjectId}
+              isUploading={uploadGallery.isPending}
+              uploadingBlockId={uploadingBlockId}
+              onSelectBlock={(id) => {
+                setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+                if (isDesktopScreen()) {
+                  setDesktopInspectorOpen(true);
+                }
+              }}
+              onMoveBlock={handleMoveBlock}
+              onDuplicateBlock={handleDuplicateBlock}
+              onRequestRemoveBlock={handleRequestRemoveBlock}
+              onQuickAddBlock={handleAddBlock}
+              onInsertAtIndex={(idx) => openLibraryForInsertion(idx)}
+              onReorderBlock={handleReorderBlock}
+              onDropLibraryBlock={handleAddBlock}
+              onDropMediaOnBlock={handleDropMediaOnBlock}
+              onOpenPickerForBlock={handleOpenPickerForBlock}
+              onUploadFilesToBlock={handleUploadFilesToBlock}
+              onMoveBlockMedia={handleBlockMoveMedia}
+              onRemoveBlockMedia={handleBlockRemoveMedia}
+              onOpenBlockSettings={(id) => {
+                setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+                setMobileDrawer(null);
+                setMobileTab('inspector');
+              }}
+            />
+          </div>
+
+          {/* Single BuilderInspector instance: desktop rail OR mobile/tablet tab (< lg) */}
+          <div
+            className={`${
+              mobileTab === 'inspector'
+                ? 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
+                : 'hidden'
+            } ${
+              desktopInspectorOpen
+                ? 'lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:p-0 xl:w-96'
+                : 'lg:hidden'
+            }`}
           >
             <BuilderInspector
               activeTab={inspectorTab}
@@ -1350,24 +1821,97 @@ function ProjectEditorForm({
               mediaSlot={mediaSlot}
               onClose={() => {
                 setMobileDrawer(null);
+                setMobileTab('canvas');
                 if (isDesktopScreen()) setDesktopInspectorOpen(false);
               }}
             />
           </div>
         </div>
 
-        <BuilderTimelineStrip
-          blocks={state.blocks}
-          selectedBlockId={selectedBlockId}
-          blockMutationsDisabled={blockMutationsDisabled}
-          onSelectBlock={(id) => {
-            setQueryParams({ tab: 'block', block: id }, { history: 'push' });
-            if (isDesktopScreen()) {
-              setDesktopInspectorOpen(true);
-            }
-          }}
-          onAddClick={() => openLibraryForInsertion(null)}
+        {/* Mobile & Tablet Slim Bottom Action Strip (< lg) */}
+        <div className="grid shrink-0 grid-cols-[auto_1fr_1fr] items-center gap-2 border-t border-[#242B24] bg-[#0D110D] px-3 py-2 lg:hidden">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleCancelClick}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[#9CA39C] transition-colors hover:bg-[#141A14] hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
+            <span>{isRtl ? 'إلغاء' : 'Cancel'}</span>
+          </button>
+
+          {isNew && !createdProjectId ? (
+            <button
+              type="button"
+              disabled={isSaving || isMediaBusy}
+              onClick={() => handleSave(false, 'draft')}
+              className="col-span-2 inline-flex h-9 w-full items-center justify-center whitespace-nowrap rounded-lg bg-[#A8FF35] px-3 text-xs font-bold text-[#0D110D] transition-opacity disabled:opacity-50"
+            >
+              <span>{t.builder.saveDraft}</span>
+            </button>
+          ) : Boolean(baselineState.is_published) ? (
+            <>
+              <button
+                type="button"
+                disabled={isSaving || isMediaBusy}
+                onClick={() => setPublishDialogMode('unpublish')}
+                className="inline-flex h-9 w-full items-center justify-center whitespace-nowrap rounded-lg border border-[#242B24] bg-[#141A14] px-3 text-xs font-semibold text-[#E5E9E5] transition-colors hover:border-amber-400/40 hover:text-amber-300 disabled:opacity-50"
+              >
+                <span>{t.builder.unpublish}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSaving || isMediaBusy}
+                onClick={() => handleSave(true, 'changes')}
+                className="inline-flex h-9 w-full items-center justify-center whitespace-nowrap rounded-lg bg-[#A8FF35] px-3 text-xs font-bold text-[#0D110D] transition-opacity disabled:opacity-50"
+              >
+                <span>{t.builder.saveChanges}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={isSaving || isMediaBusy}
+                onClick={() => handleSave(false, 'draft')}
+                className="inline-flex h-9 w-full items-center justify-center whitespace-nowrap rounded-lg border border-[#242B24] bg-[#141A14] px-3 text-xs font-semibold text-[#E5E9E5] transition-colors hover:border-[#3A463A] hover:text-white disabled:opacity-50"
+              >
+                <span>{t.builder.saveDraft}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSaving || isMediaBusy}
+                onClick={() => setPublishDialogMode('publish')}
+                className="inline-flex h-9 w-full items-center justify-center whitespace-nowrap rounded-lg bg-[#A8FF35] px-3 text-xs font-bold text-[#0D110D] transition-opacity disabled:opacity-50"
+              >
+                <span>{t.builder.publish}</span>
+              </button>
+            </>
+          )}
+        </div>
+
+        <MobileBottomNav
+          activeTab={mobileTab}
+          previewOpen={previewOpen}
+          onTabChange={handleMobileTabChange}
+          onPreviewClick={() => handleMobileTabChange('preview')}
+          isRtl={isRtl}
         />
+
+        <div className="hidden shrink-0 lg:block">
+          <BuilderTimelineStrip
+            blocks={state.blocks}
+            selectedBlockId={selectedBlockId}
+            blockMutationsDisabled={blockMutationsDisabled}
+            onSelectBlock={(id) => {
+              setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+              if (isDesktopScreen()) {
+                setDesktopInspectorOpen(true);
+              }
+            }}
+            onAddClick={() => openLibraryForInsertion(null)}
+          />
+        </div>
       </div>
 
       {/* Block Removal Confirmation Modal */}
@@ -1442,6 +1986,99 @@ function ProjectEditorForm({
           t={t}
         />
       )}
+
+      {pickerBlock && (
+        <ProjectMediaPicker
+          key={`canvas-picker-${pickerBlock.id}`}
+          open={true}
+          mode={
+            pickerBlock.type === 'image_grid' || pickerBlock.type === 'carousel'
+              ? 'multiple'
+              : 'single'
+          }
+          maxSelect={
+            pickerBlock.type === 'image_grid' || pickerBlock.type === 'carousel'
+              ? BUILDER_LIMITS.maxMediaPerBlock
+              : 1
+          }
+          gallery={pickerGallery}
+          initialSelectedIds={
+            Array.isArray(pickerBlock.mediaIds) ? pickerBlock.mediaIds : []
+          }
+          usedIds={pickerUsedIds}
+          isNew={isNew && !createdProjectId}
+          isUploading={uploadGallery.isPending}
+          onUploadFiles={handleUploadFilesForPicker}
+          onApply={(nextIds) => {
+            const maxMedia =
+              pickerBlock.type === 'image_grid' || pickerBlock.type === 'carousel'
+                ? BUILDER_LIMITS.maxMediaPerBlock
+                : 1;
+            handleBlockMediaIdsChange(pickerBlock.id, nextIds, maxMedia);
+          }}
+          onClose={() => setPickerBlockId(null)}
+        />
+      )}
+      {showCancelConfirm && (
+        <div
+          dir={isRtl ? 'rtl' : 'ltr'}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-confirm-title"
+          onClick={() => setShowCancelConfirm(false)}
+          className="fixed inset-0 z-[1050] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[#242B24] bg-[#0D110D] p-5 text-[#E5E9E5] shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/30 bg-amber-500/10 text-amber-300">
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3
+                  id="cancel-confirm-title"
+                  className="text-sm font-bold text-white"
+                >
+                  {isRtl
+                    ? 'تجاهل التغييرات غير المحفوظة؟'
+                    : 'Discard unsaved changes?'}
+                </h3>
+                <p className="text-xs leading-relaxed text-[#9CA39C]">
+                  {isRtl
+                    ? 'لديك تعديلات غير محفوظة في هذا المشروع. ستُفقد التعديلات إذا غادرت الآن.'
+                    : 'You have unsaved changes in this project. Leaving now will discard them.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCancelConfirm(false)}
+                className="h-8 cursor-pointer rounded-lg border border-[#242B24] bg-[#141A14] px-3 text-xs font-semibold text-[#E5E9E5] transition-colors hover:border-[#3A463A] hover:text-white focus:outline-none"
+              >
+                {isRtl ? 'متابعة التعديل' : 'Keep Editing'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCancelConfirm(false);
+                  router.push('/dashboard/projects');
+                }}
+                className="h-8 cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 text-xs font-bold text-rose-300 transition-colors hover:bg-rose-500/25 focus:outline-none"
+              >
+                {isRtl ? 'تجاهل ومغادرة' : 'Discard & Leave'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </form>
   );
 }

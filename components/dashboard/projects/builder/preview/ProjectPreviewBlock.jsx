@@ -34,6 +34,7 @@ export default function ProjectPreviewBlock({
           editingLang={previewLang}
           mediaById={mediaById}
           isRtl={isRtl}
+          readOnly
         />
       </div>
     );

@@ -25,9 +25,9 @@ import {
     AccordionSection,
     Badge,
     Button,
+    Dropdown,
     FieldWrapper,
     Input,
-    Select,
     Textarea,
 } from '../../../ui';
 import {
@@ -221,20 +221,18 @@ export default function ProjectSettingsInspector({
                         required
                         error={fieldErr('project_category_id')}
                     >
-                        <Select
-                            required
+                        <Dropdown
                             value={effectiveCategoryId}
-                            onChange={(e) =>
-                                setState((p) => ({ ...p, project_category_id: e.target.value }))
+                            onChange={(val) =>
+                                setState((p) => ({ ...p, project_category_id: val }))
                             }
-                            className="h-9 text-xs"
-                        >
-                            {categories.map((c) => (
-                                <option key={c.id} value={String(c.id)}>
-                                    {c.label?.[langKey] || c.label?.en || c.slug}
-                                </option>
-                            ))}
-                        </Select>
+                            ariaLabel={copy.categoryLabel || (isRtl ? 'التصنيف' : 'Category')}
+                            options={categories.map((c) => ({
+                                value: String(c.id),
+                                label: c.label?.[langKey] || c.label?.en || c.slug,
+                            }))}
+                            className="[&>button]:h-9 [&>button]:text-xs"
+                        />
                     </FieldWrapper>
 
                     <FieldWrapper
