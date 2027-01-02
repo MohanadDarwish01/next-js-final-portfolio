@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   GripVertical,
@@ -8,6 +8,7 @@ import {
   MoreVertical,
   Plus,
   SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { Badge, Button, EmptyState } from '../../ui';
 import { useDashboardLocale } from '../../i18n';
@@ -20,14 +21,25 @@ import {
   createQuickInsertTarget,
   getQuickInsertAvailability,
 } from './shared/quickInsertUtils';
+import {
+  computeAnchoredScroll,
+  computeZoomBlockVisibilityScroll,
+  getZoomToolbarState,
+  stepManualZoom,
+} from './shared/canvasZoomUtils';
+import CanvasZoomToolbar from './CanvasZoomToolbar';
+import { useCanvasZoom } from './useCanvasZoom';
+import { useDragAutoScroll } from './useDragAutoScroll';
 import { BUILDER_LIMITS, getBlockDefinition } from './blockRegistry';
 import { isValidHexColor } from './builderValidation';
 import {
   STUDIO_DND_MIME,
+  canQuickDeleteBlock,
   isEditorialBlockType,
   isInteractiveBlockType,
   isMediaBlockType,
 } from './blockMutations';
+import { attachTransparentDragPreview } from './shared/dragPreviewUtils';
 import EditorialBlockCanvasRenderer from './renderers/EditorialBlockCanvasRenderer';
 import InteractiveBlockCanvasRenderer from './renderers/InteractiveBlockCanvasRenderer';
 import MediaBlockCanvasRenderer from './renderers/MediaBlockCanvasRenderer';
@@ -38,10 +50,19 @@ const VIEWPORT_CLASSES = {
   mobile: 'w-full max-w-full lg:mx-auto lg:max-w-[390px]',
 };
 
+const CANVAS_AUTO_SCROLL_MIMES = [
+  STUDIO_DND_MIME.BLOCK_INDEX,
+  STUDIO_DND_MIME.LIBRARY_TYPE,
+];
+
 export default function BuilderCanvas({
   blocks = [],
   selectedBlockId = null,
   viewport = 'desktop',
+  zoomParam = '100',
+  onZoomChange = null,
+  isFocusMode = false,
+  onToggleFocusMode = null,
   editingLang = 'en',
   mediaById = new Map(),
   projectTheme = null,
@@ -96,9 +117,30 @@ export default function BuilderCanvas({
   const moreTriggerRef = useRef(null);
   const focusRestoreRef = useRef(null);
   const quickInsertTriggerRef = useRef(null);
+  const dragPreviewCleanupRef = useRef(null);
   const canvasScrollRef = useRef(null);
+  const zoomSizerRef = useRef(null);
+  const documentRef = useRef(null);
+  const prevScaleRef = useRef(1);
+  const prevZoomScrollNonceRef = useRef(null);
   const lastHandledScrollNonceRef = useRef(null);
   const lastScrolledSelectedIdRef = useRef(null);
+
+  const {
+    zoomState,
+    effectiveScale,
+    isScaled,
+    targetDocWidth,
+    scaledSize,
+  } = useCanvasZoom({
+    zoomParam,
+    viewport,
+    canvasScrollRef,
+    documentRef,
+    isVisible: isCanvasVisible,
+  });
+
+  const zoomToolbarState = getZoomToolbarState({ zoomState, effectiveScale });
   const localContextMenuId = useId();
   const quickInsertId = useId();
   const contextMenuId = sharedContextMenuId || localContextMenuId;
@@ -134,6 +176,8 @@ export default function BuilderCanvas({
   useEffect(() => {
     if (!isDraggingBlock) return;
     const resetDrag = () => {
+      dragPreviewCleanupRef.current?.();
+      dragPreviewCleanupRef.current = null;
       setIsDraggingBlock(false);
       setDraggedIndex(null);
       setDropTarget(null);
@@ -197,6 +241,80 @@ export default function BuilderCanvas({
     return () => window.cancelAnimationFrame(rafId);
   }, [selectedBlockId, scrollRequest?.blockId, scrollRequest?.nonce, isCanvasVisible, blocks.length]);
 
+  useDragAutoScroll({
+    containerRef: canvasScrollRef,
+    enabled: !blockMutationsDisabled && !readOnly && isCanvasVisible,
+    allowedMimeTypes: CANVAS_AUTO_SCROLL_MIMES,
+    horizontal: true,
+  });
+
+  useLayoutEffect(() => {
+    const prevScale = prevScaleRef.current;
+    if (prevScale === effectiveScale) return;
+
+    const hasExplicitScrollRequest =
+      scrollRequest?.nonce != null &&
+      prevZoomScrollNonceRef.current !== scrollRequest.nonce;
+
+    prevScaleRef.current = effectiveScale;
+    if (scrollRequest?.nonce != null) {
+      prevZoomScrollNonceRef.current = scrollRequest.nonce;
+    }
+
+    if (hasExplicitScrollRequest || !isCanvasVisible) return;
+    const container = canvasScrollRef.current;
+    if (!container) return;
+
+    if (selectedBlockId) {
+      const el = document.getElementById(`builder-block-${selectedBlockId}`);
+      if (el && el.getClientRects().length > 0 && container.contains(el)) {
+        const nextScroll = computeZoomBlockVisibilityScroll({
+          blockRect: el.getBoundingClientRect(),
+          containerRect: container.getBoundingClientRect(),
+          scrollTop: container.scrollTop,
+          scrollLeft: container.scrollLeft,
+          scrollHeight: container.scrollHeight,
+          scrollWidth: container.scrollWidth,
+          clientHeight: container.clientHeight,
+          clientWidth: container.clientWidth,
+          padding: 24,
+        });
+        if (nextScroll) {
+          container.scrollTo({
+            top: nextScroll.top,
+            left: nextScroll.left,
+            behavior: 'auto',
+          });
+        }
+        return;
+      }
+    }
+
+    const anchored = computeAnchoredScroll({
+      prevScrollTop: container.scrollTop,
+      prevScrollLeft: container.scrollLeft,
+      prevScale,
+      nextScale: effectiveScale,
+      anchorOffsetY: container.clientHeight / 2,
+      anchorOffsetX: container.clientWidth / 2,
+      nextContentHeight: container.scrollHeight,
+      nextContentWidth: container.scrollWidth,
+      containerHeight: container.clientHeight,
+      containerWidth: container.clientWidth,
+    });
+
+    container.scrollTo({
+      top: anchored.top,
+      left: anchored.left,
+      behavior: 'auto',
+    });
+  }, [
+    effectiveScale,
+    isCanvasVisible,
+    scrollRequest?.nonce,
+    selectedBlockId,
+  ]);
+
   const atLimit = blocks.length >= BUILDER_LIMITS.maxBlocks;
   const disableMutations = atLimit || blockMutationsDisabled;
   const quickInsertAvailability = getQuickInsertAvailability({
@@ -249,7 +367,7 @@ export default function BuilderCanvas({
       : undefined;
 
   return (
-    <div className="flex h-full min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[#0B0E0B] lg:min-h-0">
+    <div className="relative flex h-full min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[#0B0E0B] lg:min-h-0">
       {/* Canvas Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] px-4 py-2 text-[11px] text-[var(--studio-muted)]">
         <span className="flex items-center gap-1.5 font-mono uppercase tracking-wider rtl:font-sans rtl:tracking-normal">
@@ -298,13 +416,35 @@ export default function BuilderCanvas({
           }
         }}
 
-        className="min-h-0 flex-1 overflow-x-auto overflow-y-auto p-4 pb-8 sm:p-6 sm:pb-8"
+        className="min-h-0 flex-1 overflow-x-auto overflow-y-auto p-4 pb-8 sm:p-6 sm:pb-8 lg:pb-20"
       >
         <div
-          style={scopedAccent ? { '--project-accent': scopedAccent } : undefined}
-          className={`@container mx-auto space-y-2.5 transition-[width] duration-200 motion-reduce:transition-none ${VIEWPORT_CLASSES[viewport] || VIEWPORT_CLASSES.desktop
-            }`}
+          ref={zoomSizerRef}
+          style={
+            isScaled && scaledSize.width > 0 && scaledSize.height > 0
+              ? { width: `${scaledSize.width}px`, height: `${scaledSize.height}px` }
+              : undefined
+          }
+          className={isScaled ? 'mx-auto shrink-0' : 'w-full'}
         >
+          <div
+            ref={documentRef}
+            style={{
+              ...(scopedAccent ? { '--project-accent': scopedAccent } : {}),
+              ...(isScaled
+                ? {
+                    width: `${targetDocWidth}px`,
+                    transform: `scale(${effectiveScale})`,
+                    transformOrigin: isRtl ? 'top right' : 'top left',
+                  }
+                : {}),
+            }}
+            className={`@container space-y-2.5 motion-reduce:transition-none ${
+              isScaled
+                ? ''
+                : `mx-auto transition-[width] duration-200 ${VIEWPORT_CLASSES[viewport] || VIEWPORT_CLASSES.desktop}`
+            }`}
+          >
           {blocks.length === 0 ? (
             <div
               onDragOver={(e) => {
@@ -421,11 +561,11 @@ export default function BuilderCanvas({
                 dropTarget?.index === idx && dropTarget?.position === 'after';
 
               return (
-                <div key={block.id} className="space-y-2">
+                <div key={block.id} className="relative space-y-2">
                   {showBeforeIndicator && (
                     <div
                       aria-hidden="true"
-                      className="h-0.5 w-full rounded-full bg-[var(--studio-accent)]"
+                      className="pointer-events-none absolute -top-1.5 inset-x-0 z-10 h-[2px] rounded-full bg-[#A8FF35]"
                     />
                   )}
                   <article
@@ -438,10 +578,16 @@ export default function BuilderCanvas({
                       }
                       e.dataTransfer.setData(STUDIO_DND_MIME.BLOCK_INDEX, String(idx));
                       e.dataTransfer.effectAllowed = 'move';
+                      dragPreviewCleanupRef.current?.();
+                      dragPreviewCleanupRef.current = attachTransparentDragPreview(
+                        e.dataTransfer,
+                      );
                       setDraggedIndex(idx);
                       setIsDraggingBlock(true);
                     }}
                     onDragEnd={() => {
+                      dragPreviewCleanupRef.current?.();
+                      dragPreviewCleanupRef.current = null;
                       setIsDraggingBlock(false);
                       setDraggedIndex(null);
                       setDropTarget(null);
@@ -460,6 +606,15 @@ export default function BuilderCanvas({
                       const rect = e.currentTarget.getBoundingClientRect();
                       const position =
                         e.clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
+                      if (isReorder && draggedIndex !== null) {
+                        const insertionSlot = position === 'after' ? idx + 1 : idx;
+                        const toIndex =
+                          draggedIndex < insertionSlot ? insertionSlot - 1 : insertionSlot;
+                        if (draggedIndex === toIndex) {
+                          setDropTarget(null);
+                          return;
+                        }
+                      }
                       setDropTarget((prev) =>
                         prev?.index === idx && prev?.position === position
                           ? prev
@@ -624,6 +779,46 @@ export default function BuilderCanvas({
                             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         )}
+                        {!readOnly && (onRequestRemoveBlockById || onRequestRemoveBlock) && (
+                          <button
+                            type="button"
+                            draggable={false}
+                            disabled={
+                              !canQuickDeleteBlock({
+                                readOnly,
+                                blockMutationsDisabled,
+                                isSaving,
+                                isMediaBusy,
+                                partialSavePending,
+                              })
+                            }
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (
+                                !canQuickDeleteBlock({
+                                  readOnly,
+                                  blockMutationsDisabled,
+                                  isSaving,
+                                  isMediaBusy,
+                                  partialSavePending,
+                                })
+                              ) {
+                                return;
+                              }
+                              if (onRequestRemoveBlockById) {
+                                onRequestRemoveBlockById(block.id);
+                              } else {
+                                onRequestRemoveBlock?.(block);
+                              }
+                            }}
+                            aria-label={`${menuLabels.deleteBlock}: ${label}`}
+                            title={menuLabels.deleteBlock}
+                            className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-danger-border)] hover:bg-[var(--studio-danger-soft)] hover:text-[var(--studio-danger)] focus-visible:border-[var(--studio-danger-border-strong)] focus-visible:text-[var(--studio-danger)] disabled:cursor-not-allowed disabled:opacity-35 lg:h-7 lg:w-7"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                         {!readOnly && (
                           <button
                             type="button"
@@ -745,7 +940,7 @@ export default function BuilderCanvas({
                   {showAfterIndicator && (
                     <div
                       aria-hidden="true"
-                      className="h-0.5 w-full rounded-full bg-[var(--studio-accent)]"
+                      className="pointer-events-none absolute -bottom-1.5 inset-x-0 z-10 h-[2px] rounded-full bg-[#A8FF35]"
                     />
                   )}
 
@@ -804,8 +999,29 @@ export default function BuilderCanvas({
             })}
             </>
           )}
+          </div>
         </div>
       </div>
+
+      {!readOnly && onZoomChange && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 hidden justify-center px-4 lg:flex">
+          <CanvasZoomToolbar
+            toolbarState={zoomToolbarState}
+            isFocusMode={isFocusMode}
+            isDragging={isDraggingBlock}
+            onZoomOut={() =>
+              onZoomChange(String(stepManualZoom(effectiveScale, -1)))
+            }
+            onZoomIn={() =>
+              onZoomChange(String(stepManualZoom(effectiveScale, 1)))
+            }
+            onSelectPercent={(pct) => onZoomChange(String(pct))}
+            onFitToWidth={() => onZoomChange('fit')}
+            onResetZoom={() => onZoomChange('100')}
+            onToggleFocusMode={onToggleFocusMode}
+          />
+        </div>
+      )}
 
       {!readOnly && onQuickInsertBlock && (
         <QuickInsertPicker

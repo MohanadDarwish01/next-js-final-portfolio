@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertTriangle,
     GripVertical,
@@ -18,6 +18,10 @@ import {
     filterOutlineBlocks,
     resolveOutlineReorderByIds,
 } from './shared/blockOutlineUtils';
+import { useDragAutoScroll } from './useDragAutoScroll';
+import { attachTransparentDragPreview } from './shared/dragPreviewUtils';
+
+const OUTLINE_AUTO_SCROLL_MIMES = [STUDIO_OUTLINE_DND_MIME];
 
 export default function BlockOutlinePanel({
     blocks = [],
@@ -38,9 +42,18 @@ export default function BlockOutlinePanel({
     const [query, setQuery] = useState('');
     const [draggedBlockId, setDraggedBlockId] = useState(null);
     const [dropTarget, setDropTarget] = useState(null); // { blockId, position: 'before' | 'after' } | null
+    const listScrollRef = useRef(null);
+    const dragPreviewCleanupRef = useRef(null);
 
     const isFiltering = query.trim().length > 0;
     const reorderDisabled = blockMutationsDisabled || isFiltering;
+
+    useDragAutoScroll({
+        containerRef: listScrollRef,
+        enabled: !reorderDisabled,
+        allowedMimeTypes: OUTLINE_AUTO_SCROLL_MIMES,
+        horizontal: false,
+    });
 
     const entries = useMemo(
         () => filterOutlineBlocks(blocks, query, { editingLang, uiLang: lang }),
@@ -50,6 +63,8 @@ export default function BlockOutlinePanel({
     useEffect(() => {
         if (!draggedBlockId) return;
         const reset = () => {
+            dragPreviewCleanupRef.current?.();
+            dragPreviewCleanupRef.current = null;
             setDraggedBlockId(null);
             setDropTarget(null);
         };
@@ -135,7 +150,7 @@ export default function BlockOutlinePanel({
             </div>
 
             {/* Block List */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+            <div ref={listScrollRef} className="min-h-0 flex-1 overflow-y-auto p-2.5">
                 {blocks.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface-input)] p-4 text-center">
                         <Layers
@@ -183,11 +198,11 @@ export default function BlockOutlinePanel({
                                 dropTarget?.blockId === block.id && dropTarget?.position === 'after';
 
                             return (
-                                <li key={block.id} className="space-y-1">
+                                <li key={block.id} className="relative">
                                     {showBefore && (
                                         <div
                                             aria-hidden="true"
-                                            className="h-0.5 w-full rounded-full bg-[var(--studio-accent)]"
+                                            className="pointer-events-none absolute -top-0.5 inset-x-0 z-10 h-[2px] rounded-full bg-[#A8FF35]"
                                         />
                                     )}
 
@@ -200,9 +215,15 @@ export default function BlockOutlinePanel({
                                             }
                                             e.dataTransfer.setData(STUDIO_OUTLINE_DND_MIME, String(block.id));
                                             e.dataTransfer.effectAllowed = 'move';
+                                            dragPreviewCleanupRef.current?.();
+                                            dragPreviewCleanupRef.current = attachTransparentDragPreview(
+                                                e.dataTransfer,
+                                            );
                                             setDraggedBlockId(block.id);
                                         }}
                                         onDragEnd={() => {
+                                            dragPreviewCleanupRef.current?.();
+                                            dragPreviewCleanupRef.current = null;
                                             setDraggedBlockId(null);
                                             setDropTarget(null);
                                         }}
@@ -213,6 +234,10 @@ export default function BlockOutlinePanel({
                                             e.dataTransfer.dropEffect = 'move';
                                             const rect = e.currentTarget.getBoundingClientRect();
                                             const pos = e.clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
+                                            if (draggedBlockId && !resolveOutlineReorderByIds(blocks, draggedBlockId, block.id, pos)) {
+                                                setDropTarget(null);
+                                                return;
+                                            }
                                             setDropTarget((prev) =>
                                                 prev?.blockId === block.id && prev?.position === pos
                                                     ? prev
@@ -321,7 +346,7 @@ export default function BlockOutlinePanel({
                                     {showAfter && (
                                         <div
                                             aria-hidden="true"
-                                            className="h-0.5 w-full rounded-full bg-[var(--studio-accent)]"
+                                            className="pointer-events-none absolute -bottom-0.5 inset-x-0 z-10 h-[2px] rounded-full bg-[#A8FF35]"
                                         />
                                     )}
                                 </li>

@@ -35,9 +35,11 @@ test('1-6. Builder schema parses valid & invalid tabs, langs, viewports and omit
     lang: 'ar',
     viewport: 'mobile',
     library: 'blocks',
+    zoom: '100',
+    focus: '0',
   });
 
-  const invalid = parseQueryState('?tab=unknown&lang=fr&viewport=tv', BUILDER_QUERY_SCHEMA);
+  const invalid = parseQueryState('?tab=unknown&lang=fr&viewport=tv&focus=yes', BUILDER_QUERY_SCHEMA);
   assert.deepEqual(invalid, {
     panel: 'canvas',
     tab: 'project',
@@ -45,11 +47,13 @@ test('1-6. Builder schema parses valid & invalid tabs, langs, viewports and omit
     lang: 'en',
     viewport: 'desktop',
     library: 'blocks',
+    zoom: '100',
+    focus: '0',
   });
 
   const omitted = buildUpdatedSearchParams(
-    '?tab=theme&lang=ar&viewport=mobile&keep=1',
-    { tab: 'project', lang: 'en', viewport: 'desktop' },
+    '?tab=theme&lang=ar&viewport=mobile&zoom=fit&focus=1&keep=1',
+    { tab: 'project', lang: 'en', viewport: 'desktop', zoom: '100', focus: '0' },
     { schema: BUILDER_QUERY_SCHEMA }
   );
   assert.equal(omitted.toString(), 'keep=1');

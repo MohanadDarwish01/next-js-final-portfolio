@@ -32,19 +32,19 @@ export default function MobileBottomNav({
       onClick: () => onTabChange?.('inspector'),
       isActive: !previewOpen && (activeTab === 'inspector' || activeTab === 'media'),
     },
-    {
-      id: 'preview',
-      label: isRtl ? 'معاينة' : 'Preview',
-      Icon: Eye,
-      onClick: () => onPreviewClick?.(),
-      isActive: previewOpen || activeTab === 'preview',
-    },
+    // {
+    //   id: 'preview',
+    //   label: isRtl ? 'معاينة' : 'Preview',
+    //   Icon: Eye,
+    //   onClick: () => onPreviewClick?.(),
+    //   isActive: previewOpen || activeTab === 'preview',
+    // },
   ];
 
   return (
     <nav
       aria-label={isRtl ? 'التنقل في المحرر' : 'Builder navigation'}
-      className="lg:hidden shrink-0 grid grid-cols-4 border-t border-[#242B24] bg-[#0D110D] pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      className="lg:hidden shrink-0 grid grid-cols-3 border-t border-[#242B24] bg-[#0D110D] pb-[max(0.5rem,env(safe-area-inset-bottom))]"
     >
       {tabs.map(({ id, label, Icon, onClick, isActive }) => (
         <button
@@ -52,7 +52,7 @@ export default function MobileBottomNav({
           type="button"
           aria-current={isActive ? 'page' : undefined}
           onClick={onClick}
-          className={`flex h-[56px] flex-col items-center justify-center gap-1 border-t-2 px-1 text-[11px] font-semibold transition-colors ${isActive
+          className={`flex h-[56px] flex-col items-center justify-center gap-1 border-b-2 px-1 text-[11px] font-semibold transition-colors ${isActive
             ? 'border-[#A8FF35] text-[#A8FF35]'
             : 'border-transparent text-[#9CA39C] hover:text-white'
             }`}

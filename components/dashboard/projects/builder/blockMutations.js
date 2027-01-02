@@ -204,11 +204,11 @@ const RENDERABLE_LOCALE_FIELDS_BY_TYPE = {
   split_media_text: ['heading', 'body'],
   image_grid: ['heading', 'caption'],
   carousel: ['heading', 'caption'],
-  heading_text: ['heading', 'body'],
+  heading_text: ['eyebrow', 'heading', 'body'],
   color_palette: ['heading', 'swatches'],
   metrics_strip: ['heading', 'items'],
-  video_embed: ['heading', 'caption'],
-  prototype_embed: ['heading', 'caption'],
+  video_embed: ['title', 'caption'],
+  prototype_embed: ['title', 'caption'],
 };
 
 /**
@@ -249,6 +249,22 @@ export function isBlockEmpty(block) {
   }
 
   return true;
+}
+
+export function canQuickDeleteBlock({
+  readOnly = false,
+  blockMutationsDisabled = false,
+  isSaving = false,
+  isMediaBusy = false,
+  partialSavePending = false,
+} = {}) {
+  return (
+    !readOnly &&
+    !blockMutationsDisabled &&
+    !isSaving &&
+    !isMediaBusy &&
+    !partialSavePending
+  );
 }
 
 export function insertBlockAt(
