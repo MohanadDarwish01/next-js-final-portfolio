@@ -3,6 +3,7 @@ import {
   getCanonicalQueryPatch,
   serializeRelativeUrl,
 } from '../../../../../lib/dashboard/navigation/dashboardQueryUtils.js';
+import { formatZoomParam, parseZoomParam } from './canvasZoomUtils.js';
 
 export const BUILDER_INSPECTOR_TABS = ['project', 'block', 'theme', 'media'];
 export const BUILDER_CONTENT_LANGS = ['en', 'ar'];
@@ -50,6 +51,21 @@ export const BUILDER_QUERY_SCHEMA = {
     type: 'enum',
     allowed: BUILDER_LIBRARY_TABS,
     defaultValue: 'blocks',
+    history: 'replace',
+    omitDefault: true,
+  },
+  zoom: {
+    type: 'string',
+    defaultValue: '100',
+    history: 'replace',
+    trim: true,
+    allowEmpty: false,
+    omitDefault: (value) => formatZoomParam(parseZoomParam(value)) === null,
+  },
+  focus: {
+    type: 'enum',
+    allowed: ['0', '1'],
+    defaultValue: '0',
     history: 'replace',
     omitDefault: true,
   },

@@ -70,85 +70,82 @@ export default function DashboardShell({
   return (
     <NavigationGuardProvider>
       <div
-        className={`studio-grid-bg flex w-full overflow-x-clip ${
-          isFullWidth ? 'h-dvh overflow-hidden' : 'min-h-dvh'
-        }`}
+        className={`studio-grid-bg flex w-full overflow-x-clip ${isFullWidth ? 'h-dvh overflow-hidden' : 'min-h-dvh'
+          }`}
       >
-      <DashboardSidebar
-        pathname={pathname}
-        groups={navGroups}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-        brand={t.brand}
-        consoleLabel={consoleLabel}
-        navAriaLabel={t.shell.sidebar.navAria}
-        collapseLabel={t.shell.sidebar.collapse}
-        expandLabel={t.shell.sidebar.expand}
-        user={user}
-        isRtl={isRtl}
-      />
+        <DashboardSidebar
+          pathname={pathname}
+          groups={navGroups}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          brand={t.brand}
+          consoleLabel={consoleLabel}
+          navAriaLabel={t.shell.sidebar.navAria}
+          collapseLabel={t.shell.sidebar.collapse}
+          expandLabel={t.shell.sidebar.expand}
+          user={user}
+          isRtl={isRtl}
+        />
 
-      <MobileNavDrawer
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        pathname={pathname}
-        groups={navGroups}
-        brand={t.brand}
-        consoleLabel={consoleLabel}
-        drawerAriaLabel={t.shell.drawer.menuAria}
-        closeAriaLabel={t.shell.drawer.closeMenuAria}
-        user={user}
-        isSuperAdmin={isSuperAdmin}
-        signOutLabel={t.actions.signOut}
-        signingOutLabel={t.actions.signingOut}
-        isSigningOut={logoutMutation.isPending}
-        onSignOut={handleLogout}
-      />
-
-      <div
-        className={`flex min-w-0 flex-1 flex-col ${
-          isFullWidth ? 'min-h-0 overflow-hidden' : ''
-        }`}
-      >
-        {isImpersonating && (
-          <ImpersonationBanner
-            tenantSlug={user?.tenant?.slug}
-            bannerText={t.impersonationBanner}
-            exitLabel={t.actions.exitImpersonation}
-            isPending={stopImpersonationMutation.isPending}
-            onExit={handleStopImpersonation}
-          />
-        )}
-
-        <DashboardTopbar
-          breadcrumbs={breadcrumbs}
-          breadcrumbAriaLabel={t.shell.topbar.breadcrumbAria}
-          openMenuAriaLabel={t.shell.drawer.openMenuAria}
-          profileMenuAriaLabel={t.shell.topbar.profileMenuAria}
-          onOpenMobileMenu={() => setMobileOpen(true)}
-          langLabel={t.actions.switchLang}
-          onToggleLang={toggleLang}
+        <MobileNavDrawer
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          pathname={pathname}
+          groups={navGroups}
+          brand={t.brand}
+          consoleLabel={consoleLabel}
+          drawerAriaLabel={t.shell.drawer.menuAria}
+          closeAriaLabel={t.shell.drawer.closeMenuAria}
           user={user}
           isSuperAdmin={isSuperAdmin}
-          settingsLabel={t.nav.settings}
           signOutLabel={t.actions.signOut}
           signingOutLabel={t.actions.signingOut}
           isSigningOut={logoutMutation.isPending}
           onSignOut={handleLogout}
         />
 
-        <main
-          className={`w-full flex-1 ${
-            isFullWidth
+        <div
+          className={`flex min-w-0 flex-1 flex-col ${isFullWidth ? 'min-h-0 overflow-hidden' : ''
+            }`}
+        >
+          {isImpersonating && (
+            <ImpersonationBanner
+              tenantSlug={user?.tenant?.slug}
+              bannerText={t.impersonationBanner}
+              exitLabel={t.actions.exitImpersonation}
+              isPending={stopImpersonationMutation.isPending}
+              onExit={handleStopImpersonation}
+            />
+          )}
+
+          <DashboardTopbar
+            breadcrumbs={breadcrumbs}
+            breadcrumbAriaLabel={t.shell.topbar.breadcrumbAria}
+            openMenuAriaLabel={t.shell.drawer.openMenuAria}
+            profileMenuAriaLabel={t.shell.topbar.profileMenuAria}
+            onOpenMobileMenu={() => setMobileOpen(true)}
+            langLabel={t.actions.switchLang}
+            onToggleLang={toggleLang}
+            user={user}
+            isSuperAdmin={isSuperAdmin}
+            settingsLabel={t.nav.settings}
+            signOutLabel={t.actions.signOut}
+            signingOutLabel={t.actions.signingOut}
+            isSigningOut={logoutMutation.isPending}
+            onSignOut={handleLogout}
+          />
+
+          <main
+            className={`w-full flex-1 ${isFullWidth
               ? 'flex min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-5'
               : 'mx-auto max-w-7xl p-4 sm:p-6 lg:p-8'
-          }`}
-        >
-          {children}
-        </main>
+              }`}
+          >
+            {children}
+          </main>
 
+        </div>
       </div>
-    </div>
     </NavigationGuardProvider>
   );
 }

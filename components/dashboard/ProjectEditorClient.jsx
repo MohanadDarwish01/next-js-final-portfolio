@@ -114,6 +114,12 @@ import {
   resolveBuilderBlockSelection,
 } from './projects/builder/shared/builderQueryUtils';
 import {
+  formatFocusParam,
+  parseFocusParam,
+  resolveEffectivePanelVisibility,
+  resolveExplicitPanelAction,
+} from './projects/builder/shared/focusModeUtils';
+import {
   resolveBlockTargetIndex,
   shouldSuppressBuilderContextMenu,
 } from './projects/builder/shared/blockContextMenuUtils';
@@ -258,10 +264,23 @@ function ProjectEditorForm({
   const viewport = queryValues.viewport;
   const setViewport = (nextViewport) =>
     setQueryParam('viewport', nextViewport, { history: 'replace' });
+  const zoomParam = queryValues.zoom;
+  const setZoomParam = useCallback(
+    (nextZoom) => setQueryParam('zoom', nextZoom, { history: 'replace' }),
+    [setQueryParam]
+  );
+  const focusMode = parseFocusParam(queryValues.focus);
+  const setFocusMode = useCallback(
+    (nextFocus) =>
+      setQueryParam('focus', formatFocusParam(Boolean(nextFocus)), {
+        history: 'replace',
+      }),
+    [setQueryParam]
+  );
 
   useEffect(() => {
     canonicalizeQuery({
-      keys: ['tab', 'lang', 'viewport', 'panel', 'library'],
+      keys: ['tab', 'lang', 'viewport', 'panel', 'library', 'zoom', 'focus'],
       history: 'replace',
     });
   }, [canonicalizeQuery]);
@@ -296,6 +315,16 @@ function ProjectEditorForm({
   );
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const {
+    effectiveFocusMode,
+    effectiveLibraryOpen,
+    effectiveInspectorOpen,
+  } = resolveEffectivePanelVisibility({
+    desktopLibraryOpen,
+    desktopInspectorOpen,
+    focusMode,
+    isDesktop: !isMobileViewport,
+  });
   const [scrollRequest, setScrollRequest] = useState(null);
   const scrollNonceRef = useRef(0);
   const [contextMenu, setContextMenu] = useState(null);
@@ -717,7 +746,17 @@ function ProjectEditorForm({
 
   const handleToggleLibrary = () => {
     if (isDesktopScreen()) {
-      setDesktopLibraryOpen((v) => !v);
+      const next = resolveExplicitPanelAction({
+        panel: 'library',
+        action: 'toggle',
+        desktopLibraryOpen,
+        desktopInspectorOpen,
+        focusMode,
+      });
+      if (next.nextFocusMode !== focusMode) {
+        setFocusMode(next.nextFocusMode);
+      }
+      setDesktopLibraryOpen(next.nextLibraryOpen);
     } else {
       setMobileDrawer(null);
       setMobilePreviewOpen(false);
@@ -729,7 +768,17 @@ function ProjectEditorForm({
 
   const handleToggleInspector = () => {
     if (isDesktopScreen()) {
-      setDesktopInspectorOpen((v) => !v);
+      const next = resolveExplicitPanelAction({
+        panel: 'inspector',
+        action: 'toggle',
+        desktopLibraryOpen,
+        desktopInspectorOpen,
+        focusMode,
+      });
+      if (next.nextFocusMode !== focusMode) {
+        setFocusMode(next.nextFocusMode);
+      }
+      setDesktopInspectorOpen(next.nextInspectorOpen);
     } else {
       setMobileDrawer(null);
       setMobilePreviewOpen(false);
@@ -742,7 +791,17 @@ function ProjectEditorForm({
   const openLibraryForInsertion = (idx = null) => {
     setInsertIndex(idx);
     if (isDesktopScreen()) {
-      setDesktopLibraryOpen(true);
+      const next = resolveExplicitPanelAction({
+        panel: 'library',
+        action: 'open',
+        desktopLibraryOpen,
+        desktopInspectorOpen,
+        focusMode,
+      });
+      if (next.nextFocusMode !== focusMode) {
+        setFocusMode(next.nextFocusMode);
+      }
+      setDesktopLibraryOpen(next.nextLibraryOpen);
     } else {
       setMobileDrawer(null);
       setMobilePreviewOpen(false);
@@ -772,7 +831,9 @@ function ProjectEditorForm({
         { tab: 'block', block: result.insertedBlock.id },
         { history: 'replace' }
       );
-      setDesktopInspectorOpen(true);
+      if (!focusMode) {
+        setDesktopInspectorOpen(true);
+      }
     } else {
       setMobileDrawer(null);
       setMobilePreviewOpen(false);
@@ -835,7 +896,9 @@ function ProjectEditorForm({
     setScrollRequest({ blockId: id, nonce: scrollNonceRef.current });
     if (isDesktopScreen()) {
       setQueryParams({ tab: 'block', block: id }, { history: 'push' });
-      setDesktopInspectorOpen(true);
+      if (!focusMode) {
+        setDesktopInspectorOpen(true);
+      }
     } else {
       setQueryParams(
         { panel: 'canvas', tab: 'block', block: id },
@@ -1615,9 +1678,15 @@ function ProjectEditorForm({
 
     if (isDesktopScreen()) {
       if (hasTargetBlock) {
-        setQueryParams({ tab: nextTab, block: target.blockId }, { history: 'replace' });
+        setQueryParams(
+          { tab: nextTab, block: target.blockId, ...(focusMode ? { focus: null } : {}) },
+          { history: 'replace' }
+        );
       } else {
-        setQueryParam('tab', nextTab, { history: 'replace' });
+        setQueryParams(
+          { tab: nextTab, ...(focusMode ? { focus: null } : {}) },
+          { history: 'replace' }
+        );
       }
       setDesktopInspectorOpen(true);
     } else {
@@ -1971,7 +2040,10 @@ function ProjectEditorForm({
       const targetTab = tabs[tabIndex];
       if (!targetTab) return;
       if (isDesktopScreen()) {
-        setInspectorTab(targetTab);
+        setQueryParams(
+          { tab: targetTab, ...(focusMode ? { focus: null } : {}) },
+          { history: 'push' }
+        );
         setDesktopInspectorOpen(true);
       } else {
         setMobileDrawer(null);
@@ -2171,8 +2243,8 @@ function ProjectEditorForm({
             onEditingLangChange={setActiveTab}
             viewport={viewport}
             onViewportChange={setViewport}
-            libraryOpen={desktopLibraryOpen}
-            inspectorOpen={desktopInspectorOpen}
+            libraryOpen={effectiveLibraryOpen}
+            inspectorOpen={effectiveInspectorOpen}
             mobilePanel={mobilePanel}
             previewOpen={previewOpen || mobilePreviewOpen}
             onToggleLibrary={handleToggleLibrary}
@@ -2223,10 +2295,10 @@ function ProjectEditorForm({
           <div
             className={
               !mobilePreviewOpen && mobilePanel === 'blocks'
-                ? desktopLibraryOpen
+                ? effectiveLibraryOpen
                   ? 'flex min-h-0 flex-1 flex-col p-3 lg:h-full lg:w-64 lg:flex-none lg:shrink-0 lg:p-0 xl:w-72'
                   : 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
-                : desktopLibraryOpen
+                : effectiveLibraryOpen
                   ? 'hidden lg:flex lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 lg:flex-col lg:p-0 xl:w-72'
                   : 'hidden'
             }
@@ -2269,6 +2341,10 @@ function ProjectEditorForm({
               blocks={state.blocks}
               selectedBlockId={selectedBlockId}
               viewport={viewport}
+              zoomParam={zoomParam}
+              onZoomChange={setZoomParam}
+              isFocusMode={effectiveFocusMode}
+              onToggleFocusMode={() => setFocusMode(!focusMode)}
               editingLang={activeTab}
               mediaById={mediaById}
               projectTheme={state.theme_settings}
@@ -2300,7 +2376,7 @@ function ProjectEditorForm({
               contextMenuId={contextMenuId}
               onSelectBlock={(id) => {
                 setQueryParams({ tab: 'block', block: id }, { history: 'push' });
-                if (isDesktopScreen()) {
+                if (isDesktopScreen() && !focusMode) {
                   setDesktopInspectorOpen(true);
                 }
               }}
@@ -2325,7 +2401,10 @@ function ProjectEditorForm({
                 setMobileDrawer(null);
                 setMobilePreviewOpen(false);
                 if (isDesktopScreen()) {
-                  setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+                  setQueryParams(
+                    { tab: 'block', block: id, ...(focusMode ? { focus: null } : {}) },
+                    { history: 'push' }
+                  );
                   setDesktopInspectorOpen(true);
                 } else {
                   setQueryParams(
@@ -2341,10 +2420,10 @@ function ProjectEditorForm({
           <div
             className={
               !mobilePreviewOpen && mobilePanel === 'inspector'
-                ? desktopInspectorOpen
+                ? effectiveInspectorOpen
                   ? 'flex min-h-0 flex-1 flex-col p-3 lg:h-full lg:w-80 lg:flex-none lg:shrink-0 lg:p-0 xl:w-96'
                   : 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
-                : desktopInspectorOpen
+                : effectiveInspectorOpen
                   ? 'hidden lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:p-0 xl:w-96'
                   : 'hidden'
             }
@@ -2461,7 +2540,7 @@ function ProjectEditorForm({
             blockMutationsDisabled={blockMutationsDisabled}
             onSelectBlock={(id) => {
               setQueryParams({ tab: 'block', block: id }, { history: 'push' });
-              if (isDesktopScreen()) {
+              if (isDesktopScreen() && !focusMode) {
                 setDesktopInspectorOpen(true);
               }
             }}
@@ -2515,7 +2594,10 @@ function ProjectEditorForm({
             setMobileDrawer(null);
             setMobilePreviewOpen(false);
             if (isDesktopScreen()) {
-              setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+              setQueryParams(
+                { tab: 'block', block: id, ...(focusMode ? { focus: null } : {}) },
+                { history: 'push' }
+              );
               setDesktopInspectorOpen(true);
             } else {
               setQueryParams(

@@ -74,8 +74,10 @@
   --studio-skeleton-bg: rgba(255, 255, 255, 0.06);
 
   /* Radii & Spacing */
-  --studio-radius-card: 0.75rem; /* 12px */
-  --studio-radius-control: 0.5rem; /* 8px */
+  --studio-radius-card: 0.75rem;
+  /* 12px */
+  --studio-radius-control: 0.5rem;
+  /* 8px */
 
   background-color: var(--studio-bg);
   color: var(--studio-text);
@@ -131,10 +133,12 @@
 
 /* Shimmer skeleton animation */
 @keyframes studio-pulse {
+
   0%,
   100% {
     opacity: 0.45;
   }
+
   50% {
     opacity: 0.9;
   }

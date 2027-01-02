@@ -156,11 +156,10 @@ export default function MobileNavDrawer({
                       onClose?.();
                     }}
                     aria-current={active ? 'page' : undefined}
-                    className={`studio-focus-ring relative flex h-10 items-center gap-3 rounded-lg px-2.5 text-sm font-medium transition-colors ${
-                      active
-                        ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
-                        : 'text-[var(--studio-text-secondary)] hover:bg-[var(--studio-neutral-soft)] hover:text-[var(--studio-text)]'
-                    }`}
+                    className={`studio-focus-ring relative flex h-10 items-center gap-3 rounded-lg px-2.5 text-sm font-medium transition-colors ${active
+                      ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                      : 'text-[var(--studio-text-secondary)] hover:bg-[var(--studio-neutral-soft)] hover:text-[var(--studio-text)]'
+                      }`}
                   >
                     {active && (
                       <span

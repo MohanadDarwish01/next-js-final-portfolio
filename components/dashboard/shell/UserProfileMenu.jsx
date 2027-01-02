@@ -114,9 +114,8 @@ export default function UserProfileMenu({
         </span>
         <ChevronDown
           aria-hidden="true"
-          className={`h-3.5 w-3.5 shrink-0 text-[var(--studio-muted)] transition-transform motion-reduce:transition-none ${
-            open ? 'rotate-180' : ''
-          }`}
+          className={`h-3.5 w-3.5 shrink-0 text-[var(--studio-muted)] transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''
+            }`}
         />
       </button>
 
