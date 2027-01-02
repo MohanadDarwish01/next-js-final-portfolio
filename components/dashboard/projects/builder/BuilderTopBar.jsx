@@ -6,11 +6,15 @@ import {
   Eye,
   Keyboard,
   Laptop,
+  Layers,
   PanelLeft,
   PanelRight,
+  Redo2,
   Save,
+  SlidersHorizontal,
   Smartphone,
   Tablet,
+  Undo2,
 } from 'lucide-react';
 import { Badge, Button } from '../../ui';
 import { useDashboardLocale } from '../../i18n';
@@ -35,10 +39,17 @@ export default function BuilderTopBar({
   onViewportChange,
   libraryOpen = true,
   inspectorOpen = true,
+  mobilePanel = 'canvas',
+  previewOpen = false,
   onToggleLibrary,
   onToggleInspector,
   onPreviewClick,
   onShortcutsClick,
+  canUndo = false,
+  canRedo = false,
+  historyDisabled = false,
+  onUndo,
+  onRedo,
   onCancelClick,
   onBackClick,
   onSaveDraft,
@@ -55,57 +66,99 @@ export default function BuilderTopBar({
   const pubVariant =
     resolvedPubStatus === 'published' ? 'lime' : 'neutral';
 
+  const mobileLibraryActive = !previewOpen && mobilePanel === 'blocks';
+  const mobileInspectorActive = !previewOpen && mobilePanel === 'inspector';
+  const mobileIconBtnClass = (active = false) =>
+    `studio-focus-ring flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${active
+      ? 'border-[#A8FF35] bg-[#A8FF35]/15 text-[#A8FF35]'
+      : 'border-[#242B24] bg-[#141A14] text-[#9CA39C] hover:border-[#3A443A] hover:text-white'
+    }`;
+
   return (
-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#242B24] bg-[#0D110D] px-3 py-2 lg:rounded-xl lg:border lg:border-[var(--studio-border)] lg:bg-[var(--studio-surface)] lg:px-4 lg:py-2.5">
-      {/* Start: Back/Cancel + Title + Draft Pill + Save Status */}
-      <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:gap-2.5">
-        {/* {onCancelClick && (
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={onCancelClick}
-            aria-label={ws.backToProjects}
-            className="studio-focus-ring hidden lg:inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#242B24] bg-transparent px-2 text-xs font-medium text-[#9CA39C] transition-colors hover:border-[#3A443A] hover:text-white disabled:cursor-not-allowed disabled:opacity-45 lg:px-2.5"
-          >
-            <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
-            <span className="hidden lg:inline">{isRtl ? 'إلغاء' : 'Cancel'}</span>
-          </button>
-        )} */}
-
-        {/* <Link
-          href="/dashboard/projects"
-          onClick={onBackClick}
-          aria-label={ws.backToProjects}
-          className={`${onCancelClick ? 'hidden lg:flex' : 'flex'
-            } studio-focus-ring h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] text-[var(--studio-text-secondary)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]`}
+    <header className="flex shrink-0 flex-col gap-2 border-b border-[#242B24] bg-[#0D110D] px-3 py-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:rounded-xl lg:border lg:border-[var(--studio-border)] lg:bg-[var(--studio-surface)] lg:px-4 lg:py-2.5">
+      {/* Row 1 (mobile) / Start (desktop): Project Title + Draft/Published Pill + Save Status */}
+      <div className="flex min-w-0 items-center justify-between gap-2 lg:flex-initial lg:justify-start lg:gap-2.5">
+        <h1
+          title={title || ws.untitledProject}
+          className="min-w-0 flex-1 truncate text-xs font-bold text-[var(--studio-text)] sm:text-sm lg:flex-initial lg:max-w-[240px]"
         >
-          <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-        </Link> */}
-
-        <h1 className="min-w-0 truncate text-xs font-bold text-[var(--studio-text)] sm:text-sm lg:max-w-[240px]">
           {title || ws.untitledProject}
         </h1>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Badge variant={pubVariant} dot>
+        <div className="flex h-6 shrink-0 flex-nowrap items-center gap-1.5">
+          <Badge
+            variant={pubVariant}
+            dot
+            className="!h-6 !py-0 !leading-none"
+          >
             {pubLabels[resolvedPubStatus] ||
-              (resolvedPubStatus === 'published' ? ws.published : ws.draft)}
+              (resolvedPubStatus === 'published'
+                ? ws.published
+                : ws.draft)}
           </Badge>
-          <ProjectSaveStatus status={saveStatus} t={t} />
+
+          <div className="flex h-6 shrink-0 items-center justify-center">
+            <ProjectSaveStatus status={saveStatus} t={t} />
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2 (< lg): Essential Mobile Builder Commands */}
+      <div className="flex min-w-0 items-center justify-between gap-1 sm:justify-start sm:gap-2 lg:hidden">
+        {/* 1. Block Library */}
+        <button
+          type="button"
+          onClick={onToggleLibrary}
+          aria-pressed={mobileLibraryActive}
+          aria-label={ws.libraryTitle}
+          title={ws.libraryTitle}
+          className={mobileIconBtnClass(mobileLibraryActive)}
+        >
+          <Layers className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <span className="h-5 w-px shrink-0 bg-[#242B24]" aria-hidden="true" />
+
+        {/* 2 & 3. Undo / Redo */}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            disabled={historyDisabled || !canUndo}
+            onClick={onUndo}
+            aria-label={isRtl ? 'تراجع' : 'Undo'}
+            title={isRtl ? 'تراجع (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+            className={mobileIconBtnClass(false)}
+          >
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={historyDisabled || !canRedo}
+            onClick={onRedo}
+            aria-label={isRtl ? 'إعادة' : 'Redo'}
+            title={isRtl ? 'إعادة (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+            className={mobileIconBtnClass(false)}
+          >
+            <Redo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
 
+        <span className="h-5 w-px shrink-0 bg-[#242B24]" aria-hidden="true" />
+
+        {/* 4. EN / AR Content Language Switcher */}
         <div
           role="group"
-          aria-label="Content language"
-          className="flex lg:hidden items-center rounded-lg border border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] p-0.5"
+          aria-label={isRtl ? 'لغة المحتوى' : 'Content language'}
+          className="flex shrink-0 items-center rounded-lg border border-[var(--studio-border-control)] bg-[var(--studio-surface-input)] p-0.5"
         >
           {['en', 'ar'].map((loc) => (
             <button
               key={loc}
               type="button"
               aria-pressed={editingLang === loc}
+              title={loc === 'en' ? 'English' : 'العربية'}
               onClick={() => onEditingLangChange?.(loc)}
-              className={`studio-focus-ring cursor-pointer rounded-md px-2 py-1 font-mono text-[10px] font-bold uppercase transition-colors lg:px-2.5 lg:text-[11px] ${editingLang === loc
+              className={`studio-focus-ring cursor-pointer rounded-md px-2 py-1 font-mono text-[10px] font-bold uppercase transition-colors ${editingLang === loc
                 ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
                 : 'text-[var(--studio-muted)] hover:text-[var(--studio-text)]'
                 }`}
@@ -115,11 +168,35 @@ export default function BuilderTopBar({
           ))}
         </div>
 
+        <span className="h-5 w-px shrink-0 bg-[#242B24]" aria-hidden="true" />
 
+        {/* 5. Preview & 6. Inspector */}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onPreviewClick}
+            aria-pressed={previewOpen}
+            aria-label={isRtl ? 'معاينة' : 'Preview'}
+            title={isRtl ? 'معاينة' : 'Preview'}
+            className={mobileIconBtnClass(previewOpen)}
+          >
+            <Eye className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleInspector}
+            aria-pressed={mobileInspectorActive}
+            aria-label={ws.inspectorTitle}
+            title={ws.inspectorTitle}
+            className={mobileIconBtnClass(mobileInspectorActive)}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
-      {/* Center: Left Rail Toggle + EN/AR + Desktop-Only Controls */}
-      <div className="flex shrink-0 items-center w-full lg:w-auto gap-2">
+      {/* Desktop Center: Left Rail Toggle + EN/AR + Desktop-Only Controls */}
+      <div className="hidden shrink-0 items-center gap-2 lg:flex lg:w-auto">
         {/* Desktop Block Library Toggle (hidden < lg) */}
         <div className="hidden shrink-0 lg:inline-flex">
           <Button
@@ -202,19 +279,45 @@ export default function BuilderTopBar({
           {isRtl ? 'معاينة' : 'Preview'}
         </Button>
 
-        {/* 3 & 4. Divider + Keyboard Shortcuts (hidden < lg) */}
-        {onShortcutsClick && (
+        {/* 3 & 4. Divider + Undo/Redo + Keyboard Shortcuts (hidden < lg) */}
+        {(onUndo || onRedo || onShortcutsClick) && (
           <>
             <span className="mx-1 hidden h-5 w-px bg-[#242B24] lg:block" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={onShortcutsClick}
-              title={isRtl ? 'الاختصارات (?)' : 'Shortcuts (?)'}
-              aria-label={isRtl ? 'الاختصارات (?)' : 'Shortcuts (?)'}
-              className="hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] focus:outline-none lg:flex"
-            >
-              <Keyboard className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {onUndo && (
+              <button
+                type="button"
+                disabled={historyDisabled || !canUndo}
+                onClick={onUndo}
+                title={isRtl ? 'تراجع (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+                aria-label={isRtl ? 'تراجع' : 'Undo'}
+                className="studio-focus-ring hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] disabled:cursor-not-allowed disabled:opacity-35 lg:flex"
+              >
+                <Undo2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            {onRedo && (
+              <button
+                type="button"
+                disabled={historyDisabled || !canRedo}
+                onClick={onRedo}
+                title={isRtl ? 'إعادة (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+                aria-label={isRtl ? 'إعادة' : 'Redo'}
+                className="studio-focus-ring hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] disabled:cursor-not-allowed disabled:opacity-35 lg:flex"
+              >
+                <Redo2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            {onShortcutsClick && (
+              <button
+                type="button"
+                onClick={onShortcutsClick}
+                title={isRtl ? 'الاختصارات (?)' : 'Shortcuts (?)'}
+                aria-label={isRtl ? 'الاختصارات (?)' : 'Shortcuts (?)'}
+                className="studio-focus-ring hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] lg:flex"
+              >
+                <Keyboard className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </>
         )}
 

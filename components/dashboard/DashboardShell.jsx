@@ -70,8 +70,8 @@ export default function DashboardShell({
   return (
     <NavigationGuardProvider>
       <div
-        className={`studio-grid-bg flex min-h-screen w-full overflow-x-clip ${
-          isFullWidth ? 'lg:h-dvh lg:overflow-hidden' : ''
+        className={`studio-grid-bg flex w-full overflow-x-clip ${
+          isFullWidth ? 'h-dvh overflow-hidden' : 'min-h-dvh'
         }`}
       >
       <DashboardSidebar
@@ -107,7 +107,7 @@ export default function DashboardShell({
 
       <div
         className={`flex min-w-0 flex-1 flex-col ${
-          isFullWidth ? 'lg:min-h-0 lg:overflow-hidden' : ''
+          isFullWidth ? 'min-h-0 overflow-hidden' : ''
         }`}
       >
         {isImpersonating && (
@@ -140,7 +140,7 @@ export default function DashboardShell({
         <main
           className={`w-full flex-1 ${
             isFullWidth
-              ? 'flex flex-col p-3 sm:p-4 lg:min-h-0 lg:overflow-hidden lg:p-5'
+              ? 'flex min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-5'
               : 'mx-auto max-w-7xl p-4 sm:p-6 lg:p-8'
           }`}
         >

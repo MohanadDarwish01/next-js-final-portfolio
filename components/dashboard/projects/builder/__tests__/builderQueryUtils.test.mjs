@@ -29,18 +29,22 @@ const SAMPLE_BLOCKS = [
 test('1-6. Builder schema parses valid & invalid tabs, langs, viewports and omits defaults', () => {
   const valid = parseQueryState('?tab=theme&lang=ar&viewport=mobile&block=blk_2', BUILDER_QUERY_SCHEMA);
   assert.deepEqual(valid, {
+    panel: 'canvas',
     tab: 'theme',
     block: 'blk_2',
     lang: 'ar',
     viewport: 'mobile',
+    library: 'blocks',
   });
 
   const invalid = parseQueryState('?tab=unknown&lang=fr&viewport=tv', BUILDER_QUERY_SCHEMA);
   assert.deepEqual(invalid, {
+    panel: 'canvas',
     tab: 'project',
     block: '',
     lang: 'en',
     viewport: 'desktop',
+    library: 'blocks',
   });
 
   const omitted = buildUpdatedSearchParams(
@@ -242,4 +246,44 @@ test('20. Phase 6F.3D.1: Block to Project tab navigation preserves tab=project w
     buildPostCreateProjectUrl(42, '?tab=project&block=missing', SAMPLE_BLOCKS),
     '/dashboard/projects/42'
   );
+});
+
+test('21. Phase 6I.1D: Mobile panel URL state (parsing, invalid fallback, default omission, atomic updates, no preview param, post-create preservation)', () => {
+  // Default omission when panel=canvas
+  const toCanvas = buildUpdatedSearchParams(
+    new URLSearchParams('panel=blocks&tab=media'),
+    { panel: 'canvas' },
+    { schema: BUILDER_QUERY_SCHEMA }
+  );
+  assert.equal(toCanvas.has('panel'), false);
+  assert.equal(toCanvas.get('tab'), 'media');
+
+  // Invalid panel (including transient 'preview') falls back to 'canvas' and canonicalizes away
+  const invalidCanonical = getCanonicalQueryPatch(
+    new URLSearchParams('panel=preview&tab=theme&utm=1'),
+    BUILDER_QUERY_SCHEMA,
+    { keys: ['tab', 'lang', 'viewport', 'panel'] }
+  );
+  assert.equal(invalidCanonical.values.panel, 'canvas');
+  assert.equal(invalidCanonical.needsUpdate, true);
+  assert.equal(invalidCanonical.patch.panel, null);
+
+  // Atomic panel + tab + block update preserves unrelated params
+  const atomic = buildUpdatedSearchParams(
+    new URLSearchParams('utm=keep'),
+    { panel: 'inspector', tab: 'block', block: 'blk_1' },
+    { schema: BUILDER_QUERY_SCHEMA }
+  );
+  assert.equal(atomic.get('panel'), 'inspector');
+  assert.equal(atomic.get('tab'), 'block');
+  assert.equal(atomic.get('block'), 'blk_1');
+  assert.equal(atomic.get('utm'), 'keep');
+
+  // Post-create URL transition preserves valid mobile panel alongside tab/block/lang/viewport
+  const postCreateMobile = buildPostCreateProjectUrl(
+    42,
+    '?panel=inspector&tab=media&lang=ar',
+    SAMPLE_BLOCKS
+  );
+  assert.equal(postCreateMobile, '/dashboard/projects/42?panel=inspector&tab=media&lang=ar');
 });

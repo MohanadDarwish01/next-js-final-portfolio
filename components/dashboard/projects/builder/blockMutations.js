@@ -199,14 +199,34 @@ export function insertBlockAtIndex(blocks = [], newBlock, index) {
   return next.map((block, idx) => ({ ...block, order: idx }));
 }
 
+const RENDERABLE_LOCALE_FIELDS_BY_TYPE = {
+  full_image: ['alt', 'caption'],
+  split_media_text: ['heading', 'body'],
+  image_grid: ['heading', 'caption'],
+  carousel: ['heading', 'caption'],
+  heading_text: ['heading', 'body'],
+  color_palette: ['heading', 'swatches'],
+  metrics_strip: ['heading', 'items'],
+  video_embed: ['heading', 'caption'],
+  prototype_embed: ['heading', 'caption'],
+};
+
 /**
  * Check whether a block has no meaningful persisted content, media, or embed URL.
  * - `divider` is intentionally visual-only, so it is NOT considered empty.
  * - Unknown/unsupported blocks are NOT considered empty (to protect data integrity).
+ * - Finite numbers (including 0) on supported renderable fields count as meaningful content;
+ *   NaN, Infinity, and arbitrary unknown numeric metadata do not.
  */
 export function isBlockEmpty(block) {
   if (!block || typeof block !== 'object') return true;
   if (block.type === 'divider') return false;
+
+  const renderableFields = RENDERABLE_LOCALE_FIELDS_BY_TYPE[block.type];
+  if (!renderableFields) {
+    // Unknown/unsupported blocks are never considered empty
+    return false;
+  }
 
   const hasMedia = Array.isArray(block.mediaIds) && block.mediaIds.length > 0;
   const hasEmbed =
@@ -220,26 +240,15 @@ export function isBlockEmpty(block) {
   );
 
   for (const loc of locales) {
-    for (const val of Object.values(loc)) {
+    for (const fieldKey of renderableFields) {
+      const val = loc[fieldKey];
       if (typeof val === 'string' && val.trim().length > 0) return false;
+      if (typeof val === 'number' && Number.isFinite(val)) return false;
       if (Array.isArray(val) && val.length > 0) return false;
     }
   }
 
-  // Only treat known supported block types as safely empty
-  const KNOWN_EMPTY_CHECKABLE = new Set([
-    'full_image',
-    'split_media_text',
-    'image_grid',
-    'carousel',
-    'heading_text',
-    'color_palette',
-    'metrics_strip',
-    'video_embed',
-    'prototype_embed',
-  ]);
-
-  return KNOWN_EMPTY_CHECKABLE.has(block.type);
+  return true;
 }
 
 export function insertBlockAt(

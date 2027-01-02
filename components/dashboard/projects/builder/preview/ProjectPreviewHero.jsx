@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ExternalLink, ImageOff } from 'lucide-react';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import { isSafeHttpUrl, resolveLocalizedText } from '../shared/previewUtils';
 
 export default function ProjectPreviewHero({
@@ -19,7 +20,8 @@ export default function ProjectPreviewHero({
   const clientName = resolveLocalizedText(state.client_name, previewLang);
   const hasLiveUrl = isSafeHttpUrl(state.live_url);
   const hasGithubUrl = isSafeHttpUrl(state.github_url);
-  const showCover = Boolean(coverUrl) && failedUrl !== coverUrl;
+  const resolvedCoverUrl = resolveDashboardMediaUrl(coverUrl);
+  const showCover = Boolean(resolvedCoverUrl) && failedUrl !== resolvedCoverUrl;
 
     return (
         <section
@@ -31,9 +33,9 @@ export default function ProjectPreviewHero({
                 {showCover ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                        src={coverUrl}
+                        src={resolvedCoverUrl}
                         alt={title || ''}
-                        onError={() => setFailedUrl(coverUrl)}
+                        onError={() => setFailedUrl(resolvedCoverUrl)}
                         className="absolute inset-0 h-full w-full object-cover"
                     />
                 ) : (

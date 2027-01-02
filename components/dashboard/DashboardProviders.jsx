@@ -7,7 +7,7 @@ import { Toaster } from 'react-hot-toast';
 export default function DashboardProviders({ children, fontClass = '' }) {
   useEffect(() => {
     if (!fontClass) return;
-    const classes = [...fontClass.split(/\s+/).filter(Boolean), 'font-cairo'];
+    const classes = [...fontClass.split(/\s+/).filter(Boolean), 'font-studio'];
     document.body.classList.add(...classes);
     return () => {
       document.body.classList.remove(...classes);

@@ -184,7 +184,7 @@ export default function BlockLayoutControls({
           </span>
         ) : null
       }
-      defaultOpen={false}
+      defaultOpen={true}
     >
       <div className="space-y-4">
         {/* Preset Header & Reset */}
@@ -296,19 +296,16 @@ export default function BlockLayoutControls({
                     disabled={disabled}
                     aria-pressed={active}
                     onClick={() => onChange?.({ ratio: opt.value })}
-                    className={`flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-xs transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
-                      idx > 0 ? 'border-s border-[#242B24]' : ''
-                    } ${
-                      active
+                    className={`flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-xs transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${idx > 0 ? 'border-s border-[#242B24]' : ''
+                      } ${active
                         ? 'relative z-10 rounded-[10px] border border-[#A8FF35] bg-[#A8FF35]/12 font-bold text-white'
                         : 'font-medium text-[#9CA39C] hover:bg-[#141A14] hover:text-[#E5E9E5]'
-                    }`}
+                      }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`shrink-0 rounded-[2px] ${opt.shapeClass} ${
-                        active ? 'border-[#A8FF35]' : 'border-[#6B736B]'
-                      }`}
+                      className={`shrink-0 rounded-[2px] ${opt.shapeClass} ${active ? 'border-[#A8FF35]' : 'border-[#6B736B]'
+                        }`}
                     />
                     <span className="truncate">{opt.label}</span>
                   </button>

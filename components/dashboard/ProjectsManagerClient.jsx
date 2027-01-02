@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import {
   ArrowLeft,
   ArrowRight,
@@ -71,7 +72,8 @@ function ProjectThumbnail({
   iconClassName = 'h-6 w-6',
 }) {
   const [failedSrc, setFailedSrc] = useState(null);
-  const isFailed = !src || failedSrc === src;
+  const displaySrc = resolveDashboardMediaUrl(src);
+  const isFailed = !displaySrc || failedSrc === displaySrc;
 
   if (isFailed) {
     return (
@@ -87,10 +89,10 @@ function ProjectThumbnail({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src}
+      src={displaySrc}
       alt={alt}
       loading="lazy"
-      onError={() => setFailedSrc(src)}
+      onError={() => setFailedSrc(displaySrc)}
       className={`object-cover ${className}`}
     />
   );

@@ -10,10 +10,12 @@ import {
   ImageOff,
   Images,
   Loader2,
+  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useDashboardLocale } from '../../../i18n';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import {
   BUILDER_LIMITS,
   DEFAULT_BLOCK_LAYOUT,
@@ -58,6 +60,7 @@ function MediaFrame({
   alt = '',
   ratio = '16/9',
   mb,
+  isRtl = false,
   slotIndex = null,
   readOnly = false,
   isNew = false,
@@ -68,6 +71,7 @@ function MediaFrame({
   onDropMediaId = null,
   onOpenPicker = null,
   onUploadFiles = null,
+  onRemoveMedia = null,
 }) {
   const [failedUrl, setFailedUrl] = useState(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -235,6 +239,84 @@ function MediaFrame({
 
   const asset = mediaById.get(Number(mediaId));
   const isFailed = Boolean(asset?.url && failedUrl === asset.url);
+  const showSingleInlineActions = !readOnly && !multiple;
+  const uploadDisabled = isNew || isUploading || effectiveDisabled;
+  const pickerDisabled = isNew || effectiveDisabled;
+  const removeDisabled = isUploading || effectiveDisabled;
+
+  const singleInlineActions = showSingleInlineActions ? (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="absolute top-2 end-2 z-10 flex items-center gap-1 rounded-lg border border-[#242B24] bg-[#0D110D]/90 p-1 opacity-100 shadow-lg backdrop-blur-sm transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        multiple={false}
+        disabled={uploadDisabled}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => {
+          const files = e.target.files;
+          if (files && files.length > 0) {
+            onUploadFiles?.(files);
+          }
+          e.target.value = '';
+        }}
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+      {typeof onOpenPicker === 'function' && (
+        <button
+          type="button"
+          draggable={false}
+          disabled={pickerDisabled}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPicker();
+          }}
+          aria-label={isRtl ? 'استبدال الصورة من المعرض' : 'Replace image from gallery'}
+          title={isRtl ? 'استبدال الصورة' : 'Replace image'}
+          className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#242B24] bg-[#141A14] text-[#D1D5D1] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+      {typeof onUploadFiles === 'function' && (
+        <button
+          type="button"
+          draggable={false}
+          disabled={uploadDisabled}
+          onClick={(e) => {
+            e.stopPropagation();
+            fileInputRef.current?.click();
+          }}
+          aria-label={isRtl ? 'رفع صورة بديلة' : 'Upload replacement image'}
+          title={isRtl ? 'رفع بديل' : 'Upload replacement'}
+          className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#242B24] bg-[#141A14] text-[#D1D5D1] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
+        >
+          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+      {typeof onRemoveMedia === 'function' && (
+        <button
+          type="button"
+          draggable={false}
+          disabled={removeDisabled}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemoveMedia(mediaId);
+          }}
+          aria-label={isRtl ? 'إزالة مرجع الصورة' : 'Remove image reference'}
+          title={isRtl ? 'إزالة الصورة' : 'Remove image'}
+          className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-rose-500/50 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  ) : null;
 
   if (!asset?.url && isUploading && !readOnly) {
     return (
@@ -256,9 +338,10 @@ function MediaFrame({
     return (
       <div
         {...dropHandlers}
-        className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-[var(--studio-warning-border)] bg-[var(--studio-warning-soft)]/30 p-6 text-xs text-[var(--studio-warning)] transition-colors ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
+        className={`relative flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-[var(--studio-warning-border)] bg-[var(--studio-warning-soft)]/30 p-6 text-xs text-[var(--studio-warning)] transition-colors ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
           } ${dragHighlightClass}`}
       >
+        {singleInlineActions}
         <AlertTriangle className="h-5 w-5" aria-hidden="true" />
         <span>
           {mb.mediaNotFound} (#{mediaId})
@@ -273,9 +356,10 @@ function MediaFrame({
       className={`relative w-full overflow-hidden rounded-lg border border-[var(--studio-border)] bg-[var(--studio-bg)] transition-colors ${RATIO_CLASS[ratio] || RATIO_CLASS['16/9']
         } ${dragHighlightClass}`}
     >
+      {singleInlineActions}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={asset.url}
+        src={resolveDashboardMediaUrl(asset.url)}
         alt={alt}
         draggable={false}
         onError={() => setFailedUrl(asset.url)}
@@ -338,6 +422,7 @@ export default function MediaBlockCanvasRenderer({
           alt={content.alt || ''}
           ratio={ratioKey}
           mb={mb}
+          isRtl={isRtl}
           slotIndex={0}
           readOnly={readOnly}
           isNew={isNew}
@@ -348,6 +433,7 @@ export default function MediaBlockCanvasRenderer({
           onDropMediaId={onDropMediaId}
           onOpenPicker={onOpenPicker}
           onUploadFiles={onUploadFiles}
+          onRemoveMedia={onRemoveMedia}
         />
         {content.caption && (
           <p className="text-xs text-[var(--studio-muted)]">{content.caption}</p>
@@ -370,6 +456,7 @@ export default function MediaBlockCanvasRenderer({
           alt={content.heading || ''}
           ratio={ratioKey}
           mb={mb}
+          isRtl={isRtl}
           slotIndex={0}
           readOnly={readOnly}
           isNew={isNew}
@@ -380,6 +467,7 @@ export default function MediaBlockCanvasRenderer({
           onDropMediaId={onDropMediaId}
           onOpenPicker={onOpenPicker}
           onUploadFiles={onUploadFiles}
+          onRemoveMedia={onRemoveMedia}
         />
         <div className={`space-y-2 ${alignClass}`}>
           {content.heading ? (
@@ -453,7 +541,7 @@ export default function MediaBlockCanvasRenderer({
               <div className="flex flex-col gap-2 lg:hidden">
                 {mediaIds.map((id, idx) => {
                   const asset = mediaById.get(id);
-                  const thumbUrl = asset?.thumbnail_url || asset?.url;
+                  const thumbUrl = resolveDashboardMediaUrl(asset?.thumbnail_url || asset?.url);
                   const actionsDisabled = disabled || blockMutationsDisabled;
                   return (
                     <div

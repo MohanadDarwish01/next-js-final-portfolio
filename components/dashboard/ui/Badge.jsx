@@ -35,7 +35,7 @@ export const Badge = forwardRef(function Badge(
     return (
         <span
             ref={ref}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-tight ${mono ? 'font-mono tracking-wide uppercase rtl:font-sans rtl:tracking-normal' : ''
+            className={`inline-flex h-[24px] shrink-0 !items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-tight ${mono ? 'font-mono tracking-wide uppercase rtl:font-sans rtl:tracking-normal' : ''
                 } ${VARIANT_CLASSES[variant] || VARIANT_CLASSES.neutral} ${className}`}
             {...props}
         >

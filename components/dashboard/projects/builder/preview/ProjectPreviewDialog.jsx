@@ -112,7 +112,7 @@ export default function ProjectPreviewDialog({
 
       <div
         ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-y-contain px-4 py-6 sm:px-6 sm:py-8"
+        className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-y-contain px-4 py-6 sm:px-6 sm:py-8 mb-[180px] lg:mb-0"
       >
         <ProjectPreviewDocument
           state={state}

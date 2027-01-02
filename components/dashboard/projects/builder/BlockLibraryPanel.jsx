@@ -48,6 +48,7 @@ const CATEGORY_ORDER = [
 ];
 
 export default function BlockLibraryPanel({
+  embedded = false,
   blocksCount = 0,
   blockMutationsDisabled = false,
   insertIndex = null,
@@ -92,30 +93,32 @@ export default function BlockLibraryPanel({
     );
   }, [query]);
 
-  return (
-    <aside className="flex h-full min-h-0 flex-col rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)]">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-[var(--studio-border)] px-3.5 py-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--studio-text)] rtl:tracking-normal">
-            {ws.libraryTitle}
-          </h2>
-          <Badge variant={atLimit ? 'warning' : 'neutral'} mono>
-            {blocksCount}/{BUILDER_LIMITS.maxBlocks}
-          </Badge>
-        </div>
+  const content = (
+    <>
+      {/* Header (hidden when embedded in BuilderLeftPanel) */}
+      {!embedded && (
+        <div className="flex items-center justify-between border-b border-[var(--studio-border)] px-3.5 py-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--studio-text)] rtl:tracking-normal">
+              {ws.libraryTitle}
+            </h2>
+            <Badge variant={atLimit ? 'warning' : 'neutral'} mono>
+              {blocksCount}/{BUILDER_LIMITS.maxBlocks}
+            </Badge>
+          </div>
 
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={ws.closeLibrary}
-            className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--studio-muted)] hover:text-[var(--studio-text)]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={ws.closeLibrary}
+              className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--studio-muted)] hover:text-[var(--studio-text)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Search */}
       <div className="border-b border-[var(--studio-border)] p-3">
@@ -259,6 +262,16 @@ export default function BlockLibraryPanel({
           )}
         </div>
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="flex min-h-0 flex-1 flex-col">{content}</div>;
+  }
+
+  return (
+    <aside className="flex h-full min-h-0 flex-col rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)]">
+      {content}
     </aside>
   );
 }

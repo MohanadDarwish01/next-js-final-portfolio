@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Badge } from '../../../ui';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import { STUDIO_DND_MIME } from '../blockMutations';
 
 function formatUsageLabel(usage, copy, isRtl) {
@@ -45,7 +46,8 @@ export default function MediaAssetCard({
 }) {
   const [failedUrl, setFailedUrl] = useState(null);
   const copy = t?.builder?.media || {};
-  const isBroken = !item?.url || failedUrl === item.url;
+  const displayUrl = resolveDashboardMediaUrl(item?.url);
+  const isBroken = !displayUrl || failedUrl === displayUrl;
   const inUse = Boolean(usage?.isInUse);
   const isProtected = Boolean(inUse || !usage?.canDeleteSafely);
   const badgeVariant = !usage?.inventoryTrusted
@@ -84,10 +86,10 @@ export default function MediaAssetCard({
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={item.url}
+                src={displayUrl}
                 alt={`Media #${item.id}`}
                 draggable={false}
-                onError={() => setFailedUrl(item.url)}
+                onError={() => setFailedUrl(displayUrl)}
                 className="h-full w-full object-cover"
               />
             )}
@@ -178,10 +180,10 @@ export default function MediaAssetCard({
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={item.url}
+            src={displayUrl}
             alt={`Media #${item.id}`}
             draggable={false}
-            onError={() => setFailedUrl(item.url)}
+            onError={() => setFailedUrl(displayUrl)}
             className="h-full w-full object-cover"
           />
         )}

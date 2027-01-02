@@ -14,6 +14,7 @@ import {
 import { EmptyState } from '../../../ui';
 import { Dropdown } from '../../../ui/Dropdown';
 import { useDashboardLocale } from '../../../i18n';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 
 function formatFileName(name = '') {
   try {
@@ -51,7 +52,8 @@ function isVideoMedia(item) {
 
 function PickerThumb({ id, url, className = 'h-full w-full object-cover' }) {
   const [failedUrl, setFailedUrl] = useState(null);
-  if (!url || failedUrl === url) {
+  const displayUrl = resolveDashboardMediaUrl(url);
+  if (!displayUrl || failedUrl === displayUrl) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[#090C09] text-amber-400">
         <AlertTriangle className="h-5 w-5" aria-hidden="true" />
@@ -61,10 +63,10 @@ function PickerThumb({ id, url, className = 'h-full w-full object-cover' }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={url}
+      src={displayUrl}
       alt={`Gallery #${id}`}
       draggable={false}
-      onError={() => setFailedUrl(url)}
+      onError={() => setFailedUrl(displayUrl)}
       className={className}
     />
   );
@@ -99,6 +101,14 @@ export default function ProjectMediaPicker({
   const dialogRef = useRef(null);
   const closeBtnRef = useRef(null);
   const fileInputRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [draftIds, setDraftIds] = useState(() =>
     (Array.isArray(initialSelectedIds) ? initialSelectedIds : [])
@@ -233,7 +243,7 @@ export default function ProjectMediaPicker({
   const handleFilesSelected = async (fileList) => {
     if (!canUpload || isUploading || !fileList?.length) return;
     const addedIds = await onUploadFiles(fileList);
-    if (!Array.isArray(addedIds) || addedIds.length === 0) return;
+    if (!isMountedRef.current || !Array.isArray(addedIds) || addedIds.length === 0) return;
 
     const normalized = addedIds
       .map((id) => Number(id))
