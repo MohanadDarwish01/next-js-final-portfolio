@@ -4,6 +4,38 @@ import { useEffect, useRef } from 'react';
 
 const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
+function isInsideInteractiveControl(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (typeof target.closest === 'function') {
+    if (
+      target.closest(
+        '[role="listbox"], [role="menu"], [role="tablist"], [role="slider"], [data-quick-insert-picker]'
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isModalContextActive(target) {
+  if (
+    target &&
+    typeof target.closest === 'function' &&
+    target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"], [data-quick-insert-picker]')
+  ) {
+    return true;
+  }
+  if (typeof document !== 'undefined') {
+    return Boolean(
+      document.querySelector(
+        '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="listbox"], [role="menu"], [data-quick-insert-picker]'
+      )
+    );
+  }
+  return false;
+}
+
 /**
  * Returns true when the event target is a form control or contentEditable region
  * where typing / navigation keys should not be hijacked by builder shortcuts.
@@ -28,18 +60,27 @@ export function resolveBuilderShortcut(
   {
     enabled = true,
     blockMutationsDisabled = false,
+    saveDisabled = false,
     selectedBlockId = null,
   } = {}
 ) {
-  if (!enabled || !event) return null;
+  if (!enabled || !event || event.defaultPrevented) return null;
+
+  // Never intercept IME composition (including keyCode 229)
+  if (event.isComposing || event.keyCode === 229) return null;
+
+  // Never execute background builder shortcuts while a modal, dialog, or listbox is active
+  if (isModalContextActive(event.target)) return null;
 
   const key = typeof event.key === 'string' ? event.key : '';
   const lowerKey = key.toLowerCase();
   const hasMod = Boolean(event.metaKey || event.ctrlKey);
   const editable = isEditableTarget(event.target);
+  const isRepeat = Boolean(event.repeat);
 
-  // Cmd/Ctrl + S: Save (allowed even while focused in an input/textarea)
+  // Cmd/Ctrl + S: Save (allowed while focused in an input/textarea, but not on repeat or while save-locked)
   if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 's') {
+    if (isRepeat || saveDisabled) return null;
     return { action: 'save', preventDefault: true };
   }
 
@@ -48,21 +89,22 @@ export function resolveBuilderShortcut(
 
   // Cmd/Ctrl + D: Duplicate selected block
   if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 'd') {
-    if (!selectedBlockId || blockMutationsDisabled) return null;
+    if (isRepeat || !selectedBlockId || blockMutationsDisabled) return null;
     return { action: 'duplicate', preventDefault: true };
   }
 
   // Alt + ArrowUp / ArrowDown: Reorder selected block earlier / later
   if (event.altKey && !hasMod && !event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
-    if (!selectedBlockId || blockMutationsDisabled) return null;
+    if (isRepeat || !selectedBlockId || blockMutationsDisabled) return null;
     return {
       action: key === 'ArrowUp' ? 'move_earlier' : 'move_later',
       preventDefault: true,
     };
   }
 
-  // Plain ArrowUp / ArrowDown: Select adjacent block
+  // Plain ArrowUp / ArrowDown: Select adjacent block (repeatable, but never inside sliders/listboxes/tabs)
   if (!hasMod && !event.altKey && !event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    if (isInsideInteractiveControl(event.target)) return null;
     return {
       action: key === 'ArrowUp' ? 'select_prev' : 'select_next',
       preventDefault: true,
@@ -71,42 +113,46 @@ export function resolveBuilderShortcut(
 
   // Delete / Backspace: Request removal of selected block
   if (!hasMod && !event.altKey && !event.shiftKey && (key === 'Delete' || key === 'Backspace')) {
-    if (!selectedBlockId || blockMutationsDisabled) return null;
+    if (isRepeat || !selectedBlockId || blockMutationsDisabled) return null;
     return { action: 'remove', preventDefault: true };
   }
 
-  // Cmd/Ctrl + Z: Undo block change
+  // Cmd/Ctrl + Z: Undo block/editor change
   if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 'z') {
-    if (blockMutationsDisabled) return null;
+    if (isRepeat || blockMutationsDisabled) return null;
     return { action: 'undo', preventDefault: true };
   }
 
-  // Cmd/Ctrl + Shift + Z or Ctrl + Y: Redo block change
+  // Cmd/Ctrl + Shift + Z or Ctrl + Y: Redo block/editor change
   if (
     (hasMod && !event.altKey && event.shiftKey && lowerKey === 'z') ||
     (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && lowerKey === 'y')
   ) {
-    if (blockMutationsDisabled) return null;
+    if (isRepeat || blockMutationsDisabled) return null;
     return { action: 'redo', preventDefault: true };
   }
 
   // Cmd/Ctrl + P: Toggle project preview
   if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 'p') {
+    if (isRepeat) return null;
     return { action: 'toggle_preview', preventDefault: true };
   }
 
   // Cmd/Ctrl + B: Toggle left Block Library panel
   if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 'b') {
+    if (isRepeat) return null;
     return { action: 'toggle_library', preventDefault: true };
   }
 
   // Cmd/Ctrl + \: Toggle right Inspector panel
   if (hasMod && !event.altKey && !event.shiftKey && key === '\\') {
+    if (isRepeat) return null;
     return { action: 'toggle_inspector', preventDefault: true };
   }
 
   // Alt + 1..4: Switch Inspector tabs
   if (event.altKey && !hasMod && !event.shiftKey && ['1', '2', '3', '4'].includes(key)) {
+    if (isRepeat) return null;
     return { action: 'switch_tab', tabIndex: Number(key) - 1, preventDefault: true };
   }
 
@@ -115,21 +161,13 @@ export function resolveBuilderShortcut(
     (key === '?' && !hasMod && !event.altKey) ||
     (hasMod && !event.altKey && !event.shiftKey && key === '/')
   ) {
+    if (isRepeat) return null;
     return { action: 'toggle_shortcuts', preventDefault: true };
   }
 
-  // Escape: Deselect current block (unless inside a dialog or open listbox/menu)
+  // Escape: Deselect current block
   if (!hasMod && !event.altKey && !event.shiftKey && key === 'Escape') {
-    if (!selectedBlockId) return null;
-    if (
-      typeof event.target?.closest === 'function' &&
-      event.target.closest('[role="dialog"], [role="listbox"]')
-    ) {
-      return null;
-    }
-    if (typeof document !== 'undefined' && document.querySelector('[role="listbox"]')) {
-      return null;
-    }
+    if (isRepeat || !selectedBlockId) return null;
     return { action: 'deselect', preventDefault: false };
   }
 
@@ -142,6 +180,7 @@ export function resolveBuilderShortcut(
 export function useBuilderShortcuts({
   enabled = true,
   blockMutationsDisabled = false,
+  saveDisabled = false,
   selectedBlockId = null,
   onSave,
   onDuplicateSelected,
@@ -160,6 +199,7 @@ export function useBuilderShortcuts({
   const latestRef = useRef({
     enabled,
     blockMutationsDisabled,
+    saveDisabled,
     selectedBlockId,
     onSave,
     onDuplicateSelected,
@@ -180,6 +220,7 @@ export function useBuilderShortcuts({
     latestRef.current = {
       enabled,
       blockMutationsDisabled,
+      saveDisabled,
       selectedBlockId,
       onSave,
       onDuplicateSelected,
@@ -203,6 +244,7 @@ export function useBuilderShortcuts({
       const match = resolveBuilderShortcut(event, {
         enabled: current.enabled,
         blockMutationsDisabled: current.blockMutationsDisabled,
+        saveDisabled: current.saveDisabled,
         selectedBlockId: current.selectedBlockId,
       });
       if (!match) return;

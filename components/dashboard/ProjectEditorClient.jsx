@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,7 +37,14 @@ import ConfirmDeleteModal from './ConfirmDeleteModal';
 import { useDashboardQueryState } from '@/lib/dashboard/navigation/useDashboardQueryState';
 import { useDashboardLocale } from './i18n';
 import { useNavigationGuard } from './shell/NavigationGuardContext';
-import BlockLibraryPanel from './projects/builder/BlockLibraryPanel';
+import { BLOCK_ICONS } from './projects/builder/BlockLibraryPanel';
+import { BlockContextMenu } from './projects/builder/BlockContextMenu';
+import BuilderLeftPanel from './projects/builder/shared/BuilderLeftPanel';
+import { resolveOutlineReorderByIds } from './projects/builder/shared/blockOutlineUtils';
+import {
+  createQuickInsertTarget,
+  resolveQuickInsertIndex,
+} from './projects/builder/shared/quickInsertUtils';
 import BuilderCanvas from './projects/builder/BuilderCanvas';
 import BuilderInspector from './projects/builder/BuilderInspector';
 import BuilderTimelineStrip from './projects/builder/BuilderTimelineStrip';
@@ -71,11 +78,14 @@ import ShortcutsModal from './projects/builder/ShortcutsModal';
 import {
   buildProjectFormDataPayload,
   buildProjectJsonPayload,
+  hydrateProjectState,
   planProjectSave,
 } from './projects/builder/builderSerializer';
+import { useEditorHistory } from './projects/builder/history/useEditorHistory';
 import {
   formatValidationError,
   isValidEmbedUrl,
+  reconcileValidationErrors,
   validateImageFile,
   validateProjectState,
 } from './projects/builder/builderValidation';
@@ -104,10 +114,21 @@ import {
   resolveBuilderBlockSelection,
 } from './projects/builder/shared/builderQueryUtils';
 import {
+  resolveBlockTargetIndex,
+  shouldSuppressBuilderContextMenu,
+} from './projects/builder/shared/blockContextMenuUtils';
+import {
   buildValidationSummary,
   resolvePublicationStatus,
   resolveSaveStatus,
 } from './projects/builder/shared/publicationUiUtils';
+import {
+  attachUploadedMediaToBlock,
+  buildUploadBatches,
+  executeBatchedGalleryUpload,
+  getBuilderMutationLockState,
+  partitionUploadFiles,
+} from './projects/builder/shared/mediaUploadUtils';
 
 const TEMPLATE_OPTIONS = [
   { id: 'case_study', label: 'Case Study', desc: 'Narrative chapters & metrics', icon: BookOpen },
@@ -191,6 +212,30 @@ function ProjectEditorForm({
   const [lastRetryPublishMode, setLastRetryPublishMode] = useState(undefined);
   const [isSavingLocal, setIsSavingLocal] = useState(false);
   const saveLockRef = useRef(false);
+  const mediaLockRef = useRef(false);
+  const editorSessionRef = useRef(0);
+  const prevProjectIdRef = useRef(projectId);
+  const isMountedRef = useRef(true);
+  const stateRef = useRef(state);
+  const validMediaIdsRef = useRef(null);
+  const errorsRef = useRef(errors);
+  const prevReconcileStateRef = useRef(state);
+  const deletedMediaUrlsRef = useRef(new Set());
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    errorsRef.current = errors;
+  }, [errors]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Phase 6C UI-only workspace state (never touches `state` or `isDirty`)
   const blockResolution = useMemo(
@@ -216,7 +261,7 @@ function ProjectEditorForm({
 
   useEffect(() => {
     canonicalizeQuery({
-      keys: ['tab', 'lang', 'viewport'],
+      keys: ['tab', 'lang', 'viewport', 'panel', 'library'],
       history: 'replace',
     });
   }, [canonicalizeQuery]);
@@ -243,7 +288,62 @@ function ProjectEditorForm({
   const [desktopLibraryOpen, setDesktopLibraryOpen] = useState(true);
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [mobileDrawer, setMobileDrawer] = useState(null); // 'library' | 'inspector' | null
-  const [mobileTab, setMobileTab] = useState('canvas'); // 'blocks' | 'canvas' | 'inspector' | 'media'
+  const mobilePanel = queryValues.panel; // 'canvas' | 'blocks' | 'inspector'
+  const libraryTab = queryValues.library; // 'blocks' | 'outline'
+  const setLibraryTab = useCallback(
+    (nextTab) => setQueryParam('library', nextTab, { history: 'replace' }),
+    [setQueryParam]
+  );
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [scrollRequest, setScrollRequest] = useState(null);
+  const scrollNonceRef = useRef(0);
+  const [contextMenu, setContextMenu] = useState(null);
+  const contextMenuTriggerRef = useRef(null);
+  const contextMenuFocusRestoreRef = useRef(null);
+  const contextMenuId = useId();
+  const handleCloseContextMenu = useCallback(() => {
+    contextMenuTriggerRef.current = null;
+    setContextMenu(null);
+  }, []);
+  const handleOpenContextMenu = useCallback(
+    ({ blockId, anchor, originPanel = 'canvas', triggerEl = null, focusRestoreEl = null }) => {
+      setContextMenu((prev) => {
+        if (
+          triggerEl &&
+          prev &&
+          prev.isTriggerButton &&
+          String(prev.blockId) === String(blockId) &&
+          prev.originPanel === originPanel
+        ) {
+          return null;
+        }
+        return {
+          blockId,
+          anchor,
+          originPanel,
+          isTriggerButton: Boolean(triggerEl),
+        };
+      });
+      contextMenuTriggerRef.current = triggerEl;
+      contextMenuFocusRestoreRef.current = focusRestoreEl;
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => {
+      setIsMobileViewport(mq.matches);
+      if (!mq.matches) {
+        setMobilePreviewOpen(false);
+      }
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
   const [insertIndex, setInsertIndex] = useState(null);
   const [blockToRemove, setBlockToRemove] = useState(null);
   const [loadedEmbedPreviews, setLoadedEmbedPreviews] = useState({});
@@ -253,50 +353,92 @@ function ProjectEditorForm({
   const [pickerBlockId, setPickerBlockId] = useState(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const pastBlocksRef = useRef([]);
-  const futureBlocksRef = useRef([]);
-  const lastBlocksRef = useRef(state.blocks);
-  const isApplyingHistoryRef = useRef(false);
+  const {
+    canUndo,
+    canRedo,
+    recordTransaction,
+    finalizeGroup,
+    undo: stepUndo,
+    redo: stepRedo,
+    resetHistory,
+  } = useEditorHistory(state);
 
   useEffect(() => {
-    if (isApplyingHistoryRef.current) {
-      isApplyingHistoryRef.current = false;
-      lastBlocksRef.current = state.blocks;
+    if (prevProjectIdRef.current !== projectId) {
+      prevProjectIdRef.current = projectId;
+      editorSessionRef.current += 1;
+      mediaLockRef.current = false;
+      resetHistory(stateRef.current);
+    }
+  }, [projectId, resetHistory]);
+
+  const applyNextState = (updaterOrNext, meta = {}) => {
+    const current = stateRef.current;
+    const next =
+      typeof updaterOrNext === 'function' ? updaterOrNext(current) : updaterOrNext;
+    if (!next || next === current) return;
+    stateRef.current = next;
+    setState(next);
+    recordTransaction(next, meta);
+  };
+
+  const syncTextMirrorsFromState = (restoredState) => {
+    setTagsText({
+      en: Array.isArray(restoredState?.tags?.en) ? restoredState.tags.en.join(', ') : '',
+      ar: Array.isArray(restoredState?.tags?.ar) ? restoredState.tags.ar.join(', ') : '',
+    });
+    setMetricsText({
+      en: Array.isArray(restoredState?.metrics?.en) ? restoredState.metrics.en.join(', ') : '',
+      ar: Array.isArray(restoredState?.metrics?.ar) ? restoredState.metrics.ar.join(', ') : '',
+    });
+  };
+
+  const handleUndo = () => {
+    if (!canMutateBlocks() || partialSavePending) return;
+    finalizeGroup();
+    const res = stepUndo(stateRef.current, {
+      validMediaIds: validMediaIdsRef.current,
+      mediaInventoryTrusted: !isFetchingProject && Array.isArray(liveGallery),
+      deletedMediaUrls: deletedMediaUrlsRef.current,
+    });
+    if (!res.applied) {
+      if (res.blockedReason === 'MISSING_MEDIA') {
+        toast.error(t.builder.media.historyMissingMedia);
+      }
       return;
     }
-    if (state.blocks !== lastBlocksRef.current) {
-      pastBlocksRef.current = [
-        ...pastBlocksRef.current.slice(-29),
-        lastBlocksRef.current,
-      ];
-      futureBlocksRef.current = [];
-      lastBlocksRef.current = state.blocks;
+    stateRef.current = res.nextState;
+    setState(res.nextState);
+    syncTextMirrorsFromState(res.nextState);
+  };
+
+  const handleRedo = () => {
+    if (!canMutateBlocks() || partialSavePending) return;
+    finalizeGroup();
+    const res = stepRedo(stateRef.current, {
+      validMediaIds: validMediaIdsRef.current,
+      mediaInventoryTrusted: !isFetchingProject && Array.isArray(liveGallery),
+      deletedMediaUrls: deletedMediaUrlsRef.current,
+    });
+    if (!res.applied) {
+      if (res.blockedReason === 'MISSING_MEDIA') {
+        toast.error(t.builder.media.historyMissingMedia);
+      }
+      return;
     }
-  }, [state.blocks]);
-
-  const handleUndoBlocks = () => {
-    if (blockMutationsDisabled || pastBlocksRef.current.length === 0) return;
-    const prevBlocks = pastBlocksRef.current[pastBlocksRef.current.length - 1];
-    pastBlocksRef.current = pastBlocksRef.current.slice(0, -1);
-    futureBlocksRef.current = [...futureBlocksRef.current.slice(-29), state.blocks];
-    isApplyingHistoryRef.current = true;
-    setState((prev) => ({ ...prev, blocks: prevBlocks }));
+    stateRef.current = res.nextState;
+    setState(res.nextState);
+    syncTextMirrorsFromState(res.nextState);
   };
 
-  const handleRedoBlocks = () => {
-    if (blockMutationsDisabled || futureBlocksRef.current.length === 0) return;
-    const nextBlocks = futureBlocksRef.current[futureBlocksRef.current.length - 1];
-    futureBlocksRef.current = futureBlocksRef.current.slice(0, -1);
-    pastBlocksRef.current = [...pastBlocksRef.current.slice(-29), state.blocks];
-    isApplyingHistoryRef.current = true;
-    setState((prev) => ({ ...prev, blocks: nextBlocks }));
-  };
-
+  const effectiveUploadProjectId = createdProjectId ?? projectId;
   const createProject = useCreateProject();
   const updateProject = useUpdateProject(projectId);
-  const uploadGallery = useUploadProjectGallery(projectId);
-  const deleteMedia = useDeleteProjectMedia(projectId);
-  const reorderMedia = useReorderProjectMedia(projectId);
+  const uploadGallery = useUploadProjectGallery(effectiveUploadProjectId);
+  const deleteMedia = useDeleteProjectMedia(effectiveUploadProjectId);
+  const reorderMedia = useReorderProjectMedia(effectiveUploadProjectId);
+  const isSaving =
+    isSavingLocal || createProject.isPending || updateProject.isPending;
 
   const [tagsText, setTagsText] = useState({
     en: Array.isArray(initialProject?.tags?.en) ? initialProject.tags.en.join(', ') : '',
@@ -399,6 +541,10 @@ function ProjectEditorForm({
     return ids;
   }, [isNew, uploadedMediaCache, liveGallery, persistedThumbnail]);
 
+  useEffect(() => {
+    validMediaIdsRef.current = validMediaIds;
+  }, [validMediaIds]);
+
   const mediaById = useMemo(() => {
     const map = new Map();
     uploadedMediaCache.forEach((m) => {
@@ -482,9 +628,61 @@ function ProjectEditorForm({
     [normalizedForValidation, validMediaIds, initialUnresolvedMediaKeys, initialUnsupportedBlockIds, initialInvalidEmbedKeys]
   );
 
+  useEffect(() => {
+    const prevState = prevReconcileStateRef.current;
+    prevReconcileStateRef.current = state;
+    if (prevState === state) return;
+    const currentErrors = errorsRef.current;
+    if (Object.keys(currentErrors || {}).length === 0) return;
+    const reconciled = reconcileValidationErrors(
+      currentErrors,
+      prevState,
+      state,
+      liveValidation.errors,
+      (code) => formatValidationError(code, t)
+    );
+    if (reconciled !== currentErrors) {
+      setErrors(reconciled);
+      if (Object.keys(reconciled).length === 0) {
+        setFormError(null);
+      }
+    }
+  }, [state, liveValidation.errors, t]);
+
   const isMediaBusy =
     uploadGallery.isPending || deleteMedia.isPending || reorderMedia.isPending;
-  const blockMutationsDisabled = liveValidation.hasUnsupportedBlocks;
+  const lockState = getBuilderMutationLockState({
+    hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+    isSaving,
+    isMediaBusy,
+  });
+  const blockMutationsDisabled = lockState.blockMutationsDisabled;
+
+  const canMutateBlocks = () =>
+    !getBuilderMutationLockState({
+      hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+      isSaving,
+      isSaveLocked: saveLockRef.current,
+      isMediaBusy,
+      isMediaLocked: mediaLockRef.current,
+    }).blockMutationsDisabled;
+
+  const canMutateMetadata = () =>
+    !getBuilderMutationLockState({
+      isSaving,
+      isSaveLocked: saveLockRef.current,
+    }).metadataMutationsDisabled;
+
+  const safeSetMetadataState = (updater) => {
+    if (!canMutateMetadata()) return;
+    const current = stateRef.current;
+    const next = typeof updater === 'function' ? updater(current) : updater;
+    if (!next || next === current) return;
+    const changedKeys = Object.keys(next).filter((k) => next[k] !== current[k]);
+    const groupKey =
+      changedKeys.length > 0 ? `meta:${changedKeys.sort().join(',')}` : null;
+    applyNextState(next, { actionId: 'metadata_edit', groupKey });
+  };
 
   const selectedBlock = useMemo(
     () => state.blocks.find((b) => b.id === selectedBlockId) || null,
@@ -508,11 +706,13 @@ function ProjectEditorForm({
 
   // ── Panel Toggle Handlers ───────────────────────────────────────────────────
   const handleMobileTabChange = (nextTab) => {
-    setMobileTab(nextTab);
     setMobileDrawer(null);
-    if (nextTab === 'inspector' && inspectorTab === 'media') {
-      setInspectorTab('block');
+    if (nextTab === 'preview') {
+      setMobilePreviewOpen(true);
+      return;
     }
+    setMobilePreviewOpen(false);
+    setQueryParam('panel', nextTab, { history: 'push' });
   };
 
   const handleToggleLibrary = () => {
@@ -520,7 +720,10 @@ function ProjectEditorForm({
       setDesktopLibraryOpen((v) => !v);
     } else {
       setMobileDrawer(null);
-      setMobileTab((cur) => (cur === 'blocks' ? 'canvas' : 'blocks'));
+      setMobilePreviewOpen(false);
+      setQueryParam('panel', mobilePanel === 'blocks' ? 'canvas' : 'blocks', {
+        history: 'push',
+      });
     }
   };
 
@@ -529,7 +732,10 @@ function ProjectEditorForm({
       setDesktopInspectorOpen((v) => !v);
     } else {
       setMobileDrawer(null);
-      setMobileTab((cur) => (cur === 'inspector' ? 'canvas' : 'inspector'));
+      setMobilePreviewOpen(false);
+      setQueryParam('panel', mobilePanel === 'inspector' ? 'canvas' : 'inspector', {
+        history: 'push',
+      });
     }
   };
 
@@ -539,50 +745,107 @@ function ProjectEditorForm({
       setDesktopLibraryOpen(true);
     } else {
       setMobileDrawer(null);
-      setMobileTab('blocks');
+      setMobilePreviewOpen(false);
+      setQueryParam('panel', 'blocks', { history: 'replace' });
     }
   };
 
   // ── Block Mutation Helpers (enforcing 60-block cap & unknown-block safety) ──
   const handleAddBlock = (type, atIdx = null) => {
-    const targetIdx = atIdx !== null ? atIdx : state.blocks.length;
-    const result = insertBlockAt(state.blocks, type, targetIdx, {
-      hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks() || !isSupportedBlockType(type)) return;
+    const currentBlocks = stateRef.current.blocks;
+    const targetIdx = atIdx !== null ? atIdx : currentBlocks.length;
+    const result = insertBlockAt(currentBlocks, type, targetIdx, {
+      hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
     });
     if (!result.insertedBlock) return;
 
-    setState((prev) => ({ ...prev, blocks: result.blocks }));
-    setInsertIndex(null);
-    setQueryParams(
-      { tab: 'block', block: result.insertedBlock.id },
-      { history: 'replace' }
+    applyNextState(
+      (prev) => ({ ...prev, blocks: result.blocks }),
+      { actionId: 'add_block', blockId: result.insertedBlock.id }
     );
+    setInsertIndex(null);
+    scrollNonceRef.current += 1;
+    setScrollRequest({ blockId: result.insertedBlock.id, nonce: scrollNonceRef.current });
     if (isDesktopScreen()) {
+      setQueryParams(
+        { tab: 'block', block: result.insertedBlock.id },
+        { history: 'replace' }
+      );
       setDesktopInspectorOpen(true);
     } else {
       setMobileDrawer(null);
-      setMobileTab('canvas');
+      setMobilePreviewOpen(false);
+      setQueryParams(
+        { panel: 'canvas', tab: 'block', block: result.insertedBlock.id },
+        { history: 'replace' }
+      );
     }
   };
 
   const handleMoveBlock = (index, delta) => {
-    const result = moveBlockAt(state.blocks, index, delta, {
-      hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks()) return;
+    const result = moveBlockAt(stateRef.current.blocks, index, delta, {
+      hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
     });
     if (!result.moved) return;
-    setState((prev) => ({ ...prev, blocks: result.blocks }));
+    applyNextState(
+      (prev) => ({ ...prev, blocks: result.blocks }),
+      { actionId: 'move_block', blockId: result.blocks[index + delta]?.id }
+    );
   };
 
   const handleReorderBlock = (fromIndex, toIndex) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: reorderBlockToIndex(prev.blocks, fromIndex, toIndex),
-    }));
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: reorderBlockToIndex(prev.blocks, fromIndex, toIndex),
+      }),
+      { actionId: 'reorder_block' }
+    );
+  };
+
+  const handleReorderBlockByIds = (sourceBlockId, targetBlockId, position) => {
+    if (!canMutateBlocks()) return;
+    const resolved = resolveOutlineReorderByIds(
+      stateRef.current.blocks,
+      sourceBlockId,
+      targetBlockId,
+      position
+    );
+    if (!resolved) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: reorderBlockToIndex(
+          prev.blocks,
+          resolved.fromIndex,
+          resolved.toIndex
+        ),
+      }),
+      { actionId: 'reorder_block', blockId: sourceBlockId }
+    );
+  };
+
+  const handleSelectBlockFromOutline = (id) => {
+    setMobileDrawer(null);
+    setMobilePreviewOpen(false);
+    scrollNonceRef.current += 1;
+    setScrollRequest({ blockId: id, nonce: scrollNonceRef.current });
+    if (isDesktopScreen()) {
+      setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+      setDesktopInspectorOpen(true);
+    } else {
+      setQueryParams(
+        { panel: 'canvas', tab: 'block', block: id },
+        { history: 'push' }
+      );
+    }
   };
 
   const handleDropMediaOnBlock = (blockId, mediaId) => {
-    if (blockMutationsDisabled || isMediaBusy) return;
+    if (!canMutateBlocks()) return;
     const targetBlock = state.blocks.find((b) => String(b.id) === String(blockId));
     if (!targetBlock) return;
     const isMulti =
@@ -591,189 +854,239 @@ function ProjectEditorForm({
     const numericId = Number(mediaId);
     if (!Number.isInteger(numericId) || numericId < 1) return;
 
-    setState((prev) => {
-      const latestBlock = prev.blocks.find(
-        (b) => String(b.id) === String(blockId)
-      );
-      if (!latestBlock) return prev;
-      const current = Array.isArray(latestBlock.mediaIds)
-        ? latestBlock.mediaIds
-        : [];
-      const nextMediaIds = isMulti
-        ? current.some((id) => Number(id) === numericId)
-          ? current
-          : [...current, numericId]
-        : [numericId];
+    applyNextState(
+      (prev) => {
+        const latestBlock = prev.blocks.find(
+          (b) => String(b.id) === String(blockId)
+        );
+        if (!latestBlock) return prev;
+        const current = Array.isArray(latestBlock.mediaIds)
+          ? latestBlock.mediaIds
+          : [];
+        const nextMediaIds = isMulti
+          ? current.some((id) => Number(id) === numericId)
+            ? current
+            : [...current, numericId]
+          : [numericId];
 
-      return {
-        ...prev,
-        blocks: updateBlockMediaIds(prev.blocks, blockId, nextMediaIds, maxMedia, {
-          validMediaIds,
-        }),
-      };
-    });
+        return {
+          ...prev,
+          blocks: updateBlockMediaIds(prev.blocks, blockId, nextMediaIds, maxMedia, {
+            validMediaIds,
+          }),
+        };
+      },
+      { actionId: 'drop_media', blockId }
+    );
     setQueryParams({ tab: 'block', block: blockId }, { history: 'replace' });
   };
 
   const handleOpenPickerForBlock = (blockId) => {
-    if (blockMutationsDisabled || (isNew && !createdProjectId)) return;
+    if (!canMutateBlocks() || (isNew && !createdProjectId)) return;
     setQueryParams({ tab: 'block', block: blockId }, { history: 'replace' });
     setPickerBlockId(blockId);
   };
 
+  const notifyRejectedFiles = (rejectedFiles) => {
+    if (!rejectedFiles?.length) return;
+    for (const { file, code } of rejectedFiles) {
+      const reason =
+        code === 'FILE_TOO_LARGE'
+          ? t.builder.imageTooLarge
+          : t.builder.imageInvalidMime;
+      toast.error(`${file.name}: ${reason}`);
+    }
+  };
+
   const handleUploadFilesForPicker = async (fileList) => {
     const files = Array.from(fileList || []);
-    if (!files.length || (isNew && !createdProjectId) || isSaving || isMediaBusy) {
+    if (
+      !files.length ||
+      (isNew && !createdProjectId) ||
+      saveLockRef.current ||
+      isSaving ||
+      mediaLockRef.current ||
+      isMediaBusy
+    ) {
       return [];
     }
 
-    const validFiles = [];
-    for (const file of files) {
-      const check = validateImageFile(file);
-      if (!check.valid) {
-        const reason =
-          check.code === 'FILE_TOO_LARGE'
-            ? t.builder.imageTooLarge
-            : t.builder.imageInvalidMime;
-        toast.error(`${file.name}: ${reason}`);
-        return [];
-      }
-      validFiles.push(file);
-    }
-
+    const { validFiles, rejectedFiles } = partitionUploadFiles(files);
+    notifyRejectedFiles(rejectedFiles);
     if (!validFiles.length) return [];
 
+    const batches = buildUploadBatches(validFiles);
     const prevIds = new Set(pickerGallery.map((m) => Number(m.id)));
+    const sessionEpoch = editorSessionRef.current;
+    mediaLockRef.current = true;
     try {
-      const res = await uploadGallery.mutateAsync(validFiles);
-      const updatedGallery = Array.isArray(res?.data?.gallery)
-        ? res.data.gallery
-        : [];
-      if (updatedGallery.length > 0) {
+      const {
+        uploadedIds,
+        latestGallery,
+        failedBatches,
+        lastError,
+      } = await executeBatchedGalleryUpload(
+        batches,
+        (batch) => uploadGallery.mutateAsync(batch),
+        prevIds
+      );
+
+      if (!isMountedRef.current || editorSessionRef.current !== sessionEpoch) {
+        return [];
+      }
+
+      if (latestGallery.length > 0) {
         setUploadedMediaCache((prev) => {
           const byId = new Map(prev.map((item) => [Number(item.id), item]));
-          updatedGallery.forEach((item) => {
+          latestGallery.forEach((item) => {
             if (item?.id) byId.set(Number(item.id), item);
           });
           return Array.from(byId.values());
         });
       }
-      const newIds = updatedGallery
-        .map((m) => Number(m.id))
-        .filter((id) => Number.isInteger(id) && id >= 1 && !prevIds.has(id));
-      toast.success(
-        newIds.length > 1
-          ? `${newIds.length} images uploaded.`
-          : t.builder.media.uploadSuccess
-      );
-      return newIds;
-    } catch (err) {
-      toast.error(err?.message || t.builder.media.uploadFailed);
-      return [];
+
+      if (uploadedIds.length === 0) {
+        toast.error(lastError?.message || t.builder.media.uploadFailed);
+        return [];
+      }
+
+      if (failedBatches > 0) {
+        toast.error(t.builder.media.uploadPartial);
+      } else {
+        toast.success(
+          uploadedIds.length > 1
+            ? `${uploadedIds.length} images uploaded.`
+            : t.builder.media.uploadSuccess
+        );
+      }
+      return uploadedIds;
+    } finally {
+      mediaLockRef.current = false;
     }
   };
 
   const handleUploadFilesToBlock = async (blockId, fileList) => {
     const files = Array.from(fileList || []);
-    if (
-      !files.length ||
-      (isNew && !createdProjectId) ||
-      blockMutationsDisabled ||
-      isSaving ||
-      isMediaBusy
-    ) {
+    if (!files.length || (isNew && !createdProjectId) || !canMutateBlocks()) {
       return;
     }
 
     const targetBlock = state.blocks.find((b) => String(b.id) === String(blockId));
     if (!targetBlock) return;
 
+    const expectedBlockType = targetBlock.type;
     const isMulti =
-      targetBlock.type === 'image_grid' || targetBlock.type === 'carousel';
+      expectedBlockType === 'image_grid' || expectedBlockType === 'carousel';
     const maxMedia = isMulti ? BUILDER_LIMITS.maxMediaPerBlock : 1;
+    const currentMediaCount = Array.isArray(targetBlock.mediaIds)
+      ? targetBlock.mediaIds.length
+      : 0;
+    const remainingCapacity = isMulti
+      ? Math.max(0, maxMedia - currentMediaCount)
+      : 1;
 
-    const validFiles = [];
-    for (const file of files) {
-      const check = validateImageFile(file);
-      if (!check.valid) {
-        const reason =
-          check.code === 'FILE_TOO_LARGE'
-            ? t.builder.imageTooLarge
-            : t.builder.imageInvalidMime;
-        toast.error(`${file.name}: ${reason}`);
-        return;
-      }
-      validFiles.push(file);
+    if (isMulti && remainingCapacity === 0) {
+      toast.error(t.builder.media.uploadCapacityReached);
+      return;
     }
 
-    if (!validFiles.length) return;
+    const { cappedFiles, rejectedFiles, skippedForCapacity } =
+      partitionUploadFiles(files, { maxAttachable: remainingCapacity });
+    notifyRejectedFiles(rejectedFiles);
 
-    const filesToUpload = isMulti ? validFiles : [validFiles[0]];
+    if (skippedForCapacity.length > 0 && cappedFiles.length > 0) {
+      toast(t.builder.media.uploadCapacityReached);
+    }
+
+    if (!cappedFiles.length) return;
+
+    const batches = buildUploadBatches(cappedFiles);
     const prevIds = new Set((liveGallery || []).map((m) => Number(m.id)));
+    const sessionEpoch = editorSessionRef.current;
+
+    mediaLockRef.current = true;
     setUploadingBlockId(blockId);
     try {
-      const res = await uploadGallery.mutateAsync(filesToUpload);
-      const updatedGallery = Array.isArray(res?.data?.gallery)
-        ? res.data.gallery
-        : [];
-      if (updatedGallery.length > 0) {
+      const {
+        uploadedIds,
+        latestGallery,
+        failedBatches,
+        lastError,
+      } = await executeBatchedGalleryUpload(
+        batches,
+        (batch) => uploadGallery.mutateAsync(batch),
+        prevIds
+      );
+
+      if (!isMountedRef.current || editorSessionRef.current !== sessionEpoch) {
+        return;
+      }
+
+      if (latestGallery.length > 0) {
         setUploadedMediaCache((prev) => {
           const byId = new Map(prev.map((item) => [Number(item.id), item]));
-          updatedGallery.forEach((item) => {
+          latestGallery.forEach((item) => {
             if (item?.id) byId.set(Number(item.id), item);
           });
           return Array.from(byId.values());
         });
       }
-      const newIds = updatedGallery
-        .map((m) => Number(m.id))
-        .filter((id) => Number.isInteger(id) && id >= 1 && !prevIds.has(id));
 
-      if (newIds.length > 0) {
-        const nextValidMediaIds = new Set([...validMediaIds, ...newIds]);
-        setState((prev) => {
-          const latestBlock = prev.blocks.find(
-            (b) => String(b.id) === String(blockId)
-          );
-          if (!latestBlock) return prev;
-          const current = Array.isArray(latestBlock.mediaIds)
-            ? latestBlock.mediaIds
-            : [];
-          const nextMediaIds = isMulti
-            ? [...current, ...newIds]
-            : [newIds[0]];
-
-          return {
-            ...prev,
-            blocks: updateBlockMediaIds(
-              prev.blocks,
-              blockId,
-              nextMediaIds,
-              maxMedia,
-              { validMediaIds: nextValidMediaIds }
-            ),
-          };
-        });
-        setQueryParams({ tab: 'block', block: blockId }, { history: 'replace' });
+      if (uploadedIds.length === 0) {
+        toast.error(lastError?.message || t.builder.media.uploadFailed);
+        return;
       }
-      toast.success(
-        newIds.length > 1
-          ? `${newIds.length} images uploaded and added.`
-          : t.builder.media.uploadSuccess
+
+      let attachOutcome = { attached: false, attachedCount: 0, reason: null };
+      applyNextState(
+        (prev) => {
+          const res = attachUploadedMediaToBlock({
+            blocks: prev.blocks,
+            blockId,
+            expectedBlockType,
+            uploadedIds,
+            validMediaIds,
+            maxMediaPerBlock: maxMedia,
+          });
+          attachOutcome = res;
+          return res.attached ? { ...prev, blocks: res.blocks } : prev;
+        },
+        { actionId: 'upload_media', blockId }
       );
-    } catch (err) {
-      toast.error(err?.message || t.builder.media.uploadFailed);
+
+      if (!attachOutcome.attached) {
+        toast(
+          attachOutcome.reason === 'CAPACITY_FULL'
+            ? t.builder.media.uploadCapacityReached
+            : t.builder.media.uploadSavedToGalleryOnly
+        );
+      } else if (failedBatches > 0) {
+        toast.error(t.builder.media.uploadPartial);
+      } else {
+        toast.success(
+          attachOutcome.attachedCount > 1
+            ? `${attachOutcome.attachedCount} images uploaded and added.`
+            : t.builder.media.uploadSuccess
+        );
+      }
     } finally {
-      setUploadingBlockId(null);
+      mediaLockRef.current = false;
+      if (isMountedRef.current) {
+        setUploadingBlockId(null);
+      }
     }
   };
 
   const handleDuplicateBlock = (index) => {
-    const result = duplicateBlockAt(state.blocks, index, {
-      hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks()) return;
+    const result = duplicateBlockAt(stateRef.current.blocks, index, {
+      hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
     });
     if (!result.duplicatedBlock) return;
-    setState((prev) => ({ ...prev, blocks: result.blocks }));
+    applyNextState(
+      (prev) => ({ ...prev, blocks: result.blocks }),
+      { actionId: 'duplicate_block', blockId: result.duplicatedBlock.id }
+    );
     setQueryParams(
       { tab: 'block', block: result.duplicatedBlock.id },
       { history: 'replace' }
@@ -781,13 +1094,16 @@ function ProjectEditorForm({
   };
 
   const removeBlockImmediately = (block) => {
-    if (!block || blockMutationsDisabled) return;
+    if (!block || !canMutateBlocks()) return;
     const removedId = block.id;
     const result = removeBlockById(state.blocks, removedId, {
-      hasUnsupportedBlocks: blockMutationsDisabled,
+      hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
     });
     if (result.removed) {
-      setState((prev) => ({ ...prev, blocks: result.blocks }));
+      applyNextState(
+        (prev) => ({ ...prev, blocks: result.blocks }),
+        { actionId: 'remove_block', blockId: removedId }
+      );
       if (selectedBlockId === removedId) {
         setQueryParams(
           {
@@ -800,8 +1116,46 @@ function ProjectEditorForm({
     }
   };
 
+  const handleDuplicateBlockById = (blockId) => {
+    const idx = resolveBlockTargetIndex(stateRef.current.blocks, blockId);
+    if (idx === -1) return;
+    handleDuplicateBlock(idx);
+  };
+
+  const handleMoveBlockById = (blockId, delta) => {
+    const idx = resolveBlockTargetIndex(stateRef.current.blocks, blockId);
+    if (idx === -1) return;
+    handleMoveBlock(idx, delta);
+  };
+
+  const handleQuickInsertBlock = (target, type) => {
+    if (!canMutateBlocks() || partialSavePending) return;
+    if (!isSupportedBlockType(type)) return;
+    const resolvedIndex = resolveQuickInsertIndex(stateRef.current.blocks, target);
+    if (resolvedIndex === -1) return;
+    handleAddBlock(type, resolvedIndex);
+  };
+
+  const handleInsertBlockRelative = (targetBlockId, placement, type) => {
+    if (placement !== 'above' && placement !== 'below') return;
+    const target = createQuickInsertTarget({
+      mode: placement === 'above' ? 'before' : 'after',
+      targetBlockId,
+    });
+    if (!target) return;
+    handleQuickInsertBlock(target, type);
+  };
+
+  const handleRequestRemoveBlockById = (blockId) => {
+    const block = stateRef.current.blocks.find(
+      (b) => String(b.id) === String(blockId)
+    );
+    if (!block) return;
+    handleRequestRemoveBlock(block);
+  };
+
   const handleRequestRemoveBlock = (block) => {
-    if (!block || blockMutationsDisabled) return;
+    if (!block || !canMutateBlocks()) return;
     if (isBlockEmpty(block)) {
       removeBlockImmediately(block);
       return;
@@ -810,164 +1164,242 @@ function ProjectEditorForm({
   };
 
   const handleConfirmRemoveBlock = () => {
-    if (!blockToRemove) return;
+    if (!blockToRemove || !canMutateBlocks()) return;
     removeBlockImmediately(blockToRemove);
     setBlockToRemove(null);
   };
 
   const handleBlockLayoutChange = (blockId, patch) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: updateBlockLayout(prev.blocks, blockId, patch),
-    }));
+    if (!canMutateBlocks()) return;
+    const keys = Object.keys(patch || {}).sort().join(',');
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: updateBlockLayout(prev.blocks, blockId, patch),
+      }),
+      {
+        actionId: 'block_layout',
+        blockId,
+        groupKey: keys ? `block-layout:${blockId}:${keys}` : null,
+      }
+    );
   };
 
   const handleBlockContentChange = (blockId, locale, patch) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: updateBlockContent(prev.blocks, blockId, locale, patch),
-    }));
+    if (!canMutateBlocks()) return;
+    const keys = Object.keys(patch || {}).sort().join(',');
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: updateBlockContent(prev.blocks, blockId, locale, patch),
+      }),
+      {
+        actionId: 'block_content',
+        blockId,
+        groupKey: `block-content:${blockId}:${locale}:${keys}`,
+      }
+    );
   };
 
   const handleBlockEmbedUrlChange = (blockId, rawUrl) => {
-    if (blockMutationsDisabled) return;
+    if (!canMutateBlocks()) return;
     setLoadedEmbedPreviews((prev) => {
       if (!prev[blockId]) return prev;
       const next = { ...prev };
       delete next[blockId];
       return next;
     });
-    setState((prev) => ({
-      ...prev,
-      blocks: updateBlockEmbedUrl(prev.blocks, blockId, rawUrl, {
-        hasUnsupportedBlocks: blockMutationsDisabled,
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: updateBlockEmbedUrl(prev.blocks, blockId, rawUrl, {
+          hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+        }),
       }),
-    }));
+      {
+        actionId: 'block_embed',
+        blockId,
+        groupKey: `block-embed:${blockId}`,
+      }
+    );
   };
 
   const handleBlockMediaIdsChange = (blockId, mediaIds, maxMedia) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: updateBlockMediaIds(prev.blocks, blockId, mediaIds, maxMedia, {
-        validMediaIds,
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: updateBlockMediaIds(prev.blocks, blockId, mediaIds, maxMedia, {
+          validMediaIds,
+        }),
       }),
-    }));
+      { actionId: 'block_media_ids', blockId }
+    );
   };
 
   const handleBlockMoveMedia = (blockId, index, delta) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: moveBlockMediaReference(prev.blocks, blockId, index, delta),
-    }));
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: moveBlockMediaReference(prev.blocks, blockId, index, delta),
+      }),
+      { actionId: 'block_move_media', blockId }
+    );
   };
 
   const handleBlockRemoveMedia = (blockId, mediaId) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: removeBlockMediaReference(prev.blocks, blockId, mediaId),
-    }));
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: removeBlockMediaReference(prev.blocks, blockId, mediaId),
+      }),
+      { actionId: 'block_remove_media', blockId }
+    );
   };
 
   const handleBlockAddListItem = (blockId, locale, arrayKey, newItem) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: addLocaleListItem(prev.blocks, blockId, locale, arrayKey, newItem, {
-        hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: addLocaleListItem(prev.blocks, blockId, locale, arrayKey, newItem, {
+          hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+        }),
       }),
-    }));
+      { actionId: 'block_add_list_item', blockId }
+    );
   };
 
   const handleBlockUpdateListItem = (blockId, locale, arrayKey, index, patch) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: updateLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, patch, {
-        hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: updateLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, patch, {
+          hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+        }),
       }),
-    }));
+      {
+        actionId: 'block_update_list_item',
+        blockId,
+        groupKey: `block-list:${blockId}:${locale}:${arrayKey}:${index}`,
+      }
+    );
   };
 
   const handleBlockMoveListItem = (blockId, locale, arrayKey, index, delta) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: moveLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, delta, {
-        hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: moveLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, delta, {
+          hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+        }),
       }),
-    }));
+      { actionId: 'block_move_list_item', blockId }
+    );
   };
 
   const handleBlockRemoveListItem = (blockId, locale, arrayKey, index) => {
-    if (blockMutationsDisabled) return;
-    setState((prev) => ({
-      ...prev,
-      blocks: removeLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, {
-        hasUnsupportedBlocks: blockMutationsDisabled,
+    if (!canMutateBlocks()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        blocks: removeLocaleListItem(prev.blocks, blockId, locale, arrayKey, index, {
+          hasUnsupportedBlocks: liveValidation.hasUnsupportedBlocks,
+        }),
       }),
-    }));
+      { actionId: 'block_remove_list_item', blockId }
+    );
   };
 
   // ── Field & Chapter Helpers ─────────────────────────────────────────────────
   const setLocalized = (field, locale, value) => {
-    setState((prev) => ({
-      ...prev,
-      [field]: { ...prev[field], [locale]: value },
-    }));
+    if (!canMutateMetadata()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        [field]: { ...prev[field], [locale]: value },
+      }),
+      {
+        actionId: 'localized_field',
+        groupKey: `meta:${field}:${locale}`,
+      }
+    );
   };
 
   const addChapter = () => {
-    setState((prev) => ({
-      ...prev,
-      chapters: [
-        ...prev.chapters,
-        {
-          id: `ch-${Date.now().toString(36)}`,
-          order: prev.chapters.length + 1,
-          title: { en: '', ar: '' },
-          body: { en: '', ar: '' },
-          media: [],
-        },
-      ],
-    }));
+    if (!canMutateMetadata()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        chapters: [
+          ...prev.chapters,
+          {
+            id: `ch-${Date.now().toString(36)}`,
+            order: prev.chapters.length + 1,
+            title: { en: '', ar: '' },
+            body: { en: '', ar: '' },
+            media: [],
+          },
+        ],
+      }),
+      { actionId: 'add_chapter' }
+    );
   };
 
   const updateChapter = (index, field, locale, value) => {
-    setState((prev) => {
-      const next = [...prev.chapters];
-      next[index] = {
-        ...next[index],
-        [field]: { ...next[index][field], [locale]: value },
-      };
-      return { ...prev, chapters: next };
-    });
+    if (!canMutateMetadata()) return;
+    applyNextState(
+      (prev) => {
+        const next = [...prev.chapters];
+        next[index] = {
+          ...next[index],
+          [field]: { ...next[index][field], [locale]: value },
+        };
+        return { ...prev, chapters: next };
+      },
+      {
+        actionId: 'update_chapter',
+        groupKey: `chapter:${index}:${field}:${locale}`,
+      }
+    );
   };
 
   const moveChapter = (index, delta) => {
-    setState((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.chapters.length) return prev;
-      const next = [...prev.chapters];
-      const [item] = next.splice(index, 1);
-      next.splice(target, 0, item);
-      return { ...prev, chapters: next };
-    });
+    if (!canMutateMetadata()) return;
+    applyNextState(
+      (prev) => {
+        const target = index + delta;
+        if (target < 0 || target >= prev.chapters.length) return prev;
+        const next = [...prev.chapters];
+        const [item] = next.splice(index, 1);
+        next.splice(target, 0, item);
+        return { ...prev, chapters: next };
+      },
+      { actionId: 'move_chapter' }
+    );
   };
 
   const removeChapter = (index) => {
-    setState((prev) => ({
-      ...prev,
-      chapters: prev.chapters.filter((_, i) => i !== index),
-    }));
+    if (!canMutateMetadata()) return;
+    applyNextState(
+      (prev) => ({
+        ...prev,
+        chapters: prev.chapters.filter((_, i) => i !== index),
+      }),
+      { actionId: 'remove_chapter' }
+    );
   };
 
   // ── Media Handlers ──────────────────────────────────────────────────────────
   const handleThumbnailChange = (e) => {
+    if (!canMutateMetadata()) {
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     if (
@@ -999,57 +1431,69 @@ function ProjectEditorForm({
 
   const handleUploadGalleryFiles = async (fileList) => {
     const files = Array.from(fileList || []);
-    if (!files.length || isNew || partialSavePending || isSavingLocal || isMediaBusy) {
+    if (
+      !files.length ||
+      isNew ||
+      partialSavePending ||
+      saveLockRef.current ||
+      isSaving ||
+      mediaLockRef.current ||
+      isMediaBusy
+    ) {
       return;
     }
 
-    const validFiles = [];
-    for (const file of files) {
-      const check = validateImageFile(file);
-      if (!check.valid) {
-        const reason =
-          check.code === 'FILE_TOO_LARGE'
-            ? t.builder.imageTooLarge
-            : t.builder.imageInvalidMime;
-        toast.error(`${file.name}: ${reason}`);
-        continue;
-      }
-      validFiles.push(file);
-    }
-
+    const { validFiles, rejectedFiles } = partitionUploadFiles(files);
+    notifyRejectedFiles(rejectedFiles);
     if (!validFiles.length) return;
 
-    const totalBytes = validFiles.reduce((acc, f) => acc + (f.size || 0), 0);
-    if (validFiles.length <= 20 && totalBytes <= 12 * 1024 * 1024) {
-      try {
-        await uploadGallery.mutateAsync(validFiles);
-        toast.success(t.builder.media.uploadSuccess);
-      } catch (err) {
-        toast.error(err?.message || t.builder.media.uploadFailed);
-      }
-      return;
-    }
+    const batches = buildUploadBatches(validFiles);
+    const prevIds = new Set((liveGallery || []).map((m) => Number(m.id)));
+    const sessionEpoch = editorSessionRef.current;
 
-    let succeeded = 0;
-    let failed = 0;
-    for (const file of validFiles) {
-      try {
-        await uploadGallery.mutateAsync([file]);
-        succeeded += 1;
-      } catch {
-        failed += 1;
+    mediaLockRef.current = true;
+    try {
+      const {
+        uploadedIds,
+        latestGallery,
+        failedBatches,
+        lastError,
+      } = await executeBatchedGalleryUpload(
+        batches,
+        (batch) => uploadGallery.mutateAsync(batch),
+        prevIds
+      );
+
+      if (!isMountedRef.current || editorSessionRef.current !== sessionEpoch) {
+        return;
       }
-    }
-    if (succeeded > 0 && failed === 0) {
-      toast.success(t.builder.media.uploadSuccess);
-    } else if (succeeded > 0 && failed > 0) {
-      toast.error(t.builder.media.uploadPartial);
-    } else {
-      toast.error(t.builder.media.uploadFailed);
+
+      if (latestGallery.length > 0) {
+        setUploadedMediaCache((prev) => {
+          const byId = new Map(prev.map((item) => [Number(item.id), item]));
+          latestGallery.forEach((item) => {
+            if (item?.id) byId.set(Number(item.id), item);
+          });
+          return Array.from(byId.values());
+        });
+      }
+
+      if (uploadedIds.length > 0 && failedBatches === 0) {
+        toast.success(t.builder.media.uploadSuccess);
+      } else if (uploadedIds.length > 0 && failedBatches > 0) {
+        toast.error(t.builder.media.uploadPartial);
+      } else {
+        toast.error(lastError?.message || t.builder.media.uploadFailed);
+      }
+    } finally {
+      mediaLockRef.current = false;
     }
   };
 
   const handleDeleteGalleryImage = (img) => {
+    if (saveLockRef.current || isSaving || mediaLockRef.current || isMediaBusy) {
+      return;
+    }
     setMediaDeleteError(null);
     const usage = analyzeMediaUsage(img, {
       blocks: state.blocks,
@@ -1069,7 +1513,15 @@ function ProjectEditorForm({
   };
 
   const confirmDeleteGalleryImage = async () => {
-    if (!mediaToDelete || deleteMedia.isPending || isSavingLocal) return;
+    if (
+      !mediaToDelete ||
+      mediaLockRef.current ||
+      deleteMedia.isPending ||
+      saveLockRef.current ||
+      isSaving
+    ) {
+      return;
+    }
 
     const currentItem = (liveGallery || []).find(
       (g) => parsePositiveMediaId(g.id) === parsePositiveMediaId(mediaToDelete.id)
@@ -1093,18 +1545,29 @@ function ProjectEditorForm({
       return;
     }
 
+    const sessionEpoch = editorSessionRef.current;
+    mediaLockRef.current = true;
     setMediaDeleteError(null);
     try {
       await deleteMedia.mutateAsync(currentItem.id);
+      if (!isMountedRef.current || editorSessionRef.current !== sessionEpoch) {
+        return;
+      }
+      if (typeof currentItem.url === 'string' && currentItem.url.trim()) {
+        deletedMediaUrlsRef.current.add(currentItem.url.trim());
+      }
       setUploadedMediaCache((prev) =>
         prev.filter((item) => Number(item.id) !== Number(currentItem.id))
       );
       toast.success(t.builder.media.deleteSuccess);
       setMediaToDelete(null);
     } catch (err) {
+      if (!isMountedRef.current) return;
       const msg = err?.message || t.builder.media.deleteFailed;
       setMediaDeleteError(msg);
       toast.error(msg);
+    } finally {
+      mediaLockRef.current = false;
     }
   };
 
@@ -1150,17 +1613,24 @@ function ProjectEditorForm({
       target.blockId &&
       state.blocks.some((b) => String(b.id) === String(target.blockId));
 
-    if (hasTargetBlock) {
-      setQueryParams({ tab: nextTab, block: target.blockId }, { history: 'replace' });
-    } else {
-      setQueryParam('tab', nextTab, { history: 'replace' });
-    }
-
     if (isDesktopScreen()) {
+      if (hasTargetBlock) {
+        setQueryParams({ tab: nextTab, block: target.blockId }, { history: 'replace' });
+      } else {
+        setQueryParam('tab', nextTab, { history: 'replace' });
+      }
       setDesktopInspectorOpen(true);
     } else {
       setMobileDrawer(null);
-      setMobileTab('inspector');
+      setMobilePreviewOpen(false);
+      setQueryParams(
+        {
+          panel: 'inspector',
+          tab: nextTab,
+          ...(hasTargetBlock ? { block: target.blockId } : {}),
+        },
+        { history: 'replace' }
+      );
     }
     if (hasTargetBlock) {
       requestAnimationFrame(() => {
@@ -1230,6 +1700,7 @@ function ProjectEditorForm({
             : 'changes');
 
     const wasPartialRetry = partialSavePending;
+    finalizeGroup();
     setLastRetryPublishMode(overridePublished);
     saveLockRef.current = true;
     setIsSavingLocal(true);
@@ -1258,6 +1729,7 @@ function ProjectEditorForm({
             : await updateProject.mutateAsync(jsonPayload);
 
         markSaveSucceeded(res?.data || null, { overridePublished });
+        resetHistory(res?.data ? hydrateProjectState(res.data) : stateRef.current);
         setLastRetryPublishMode(undefined);
         if (effectiveIsNew) {
           toast.success(successToastFor());
@@ -1297,6 +1769,11 @@ function ProjectEditorForm({
           queryClient.invalidateQueries({ queryKey: dashboardKeys.projects });
           queryClient.invalidateQueries({ queryKey: dashboardKeys.project(newId) });
           markSaveSucceeded(thumbRes?.data || createRes?.data, { overridePublished: false });
+          resetHistory(
+            (thumbRes?.data || createRes?.data)
+              ? hydrateProjectState(thumbRes?.data || createRes?.data)
+              : stateRef.current
+          );
           setLastRetryPublishMode(undefined);
           toast.success(successToastFor());
           router.replace(
@@ -1330,6 +1807,7 @@ function ProjectEditorForm({
           res = await updateProject.mutateAsync(fd);
         }
         markSaveSucceeded(res?.data || null, { overridePublished });
+        resetHistory(res?.data ? hydrateProjectState(res.data) : stateRef.current);
         setLastRetryPublishMode(undefined);
         toast.success(successToastFor());
       } else if (savePlan.strategy === 'multipart_thumbnail_then_json') {
@@ -1355,6 +1833,7 @@ function ProjectEditorForm({
               : await updateProject.mutateAsync(jsonPayload);
 
           markSaveSucceeded(step2Res?.data || null, { overridePublished });
+          resetHistory(step2Res?.data ? hydrateProjectState(step2Res.data) : stateRef.current);
           setLastRetryPublishMode(undefined);
           toast.success(successToastFor());
         } catch (step2Err) {
@@ -1390,8 +1869,6 @@ function ProjectEditorForm({
     handleSave(isNew && !createdProjectId ? false : undefined);
   };
 
-  const isSaving =
-    isSavingLocal || createProject.isPending || updateProject.isPending;
   const fieldErr = (key) => errors?.[key]?.[0] || null;
 
   const hasUnsupportedWarning = liveValidation.warnings.some(
@@ -1426,6 +1903,7 @@ function ProjectEditorForm({
   useBuilderShortcuts({
     enabled:
       !previewOpen &&
+      !mobilePreviewOpen &&
       !publishDialogMode &&
       !blockToRemove &&
       !mediaToDelete &&
@@ -1433,7 +1911,8 @@ function ProjectEditorForm({
       !showCancelConfirm &&
       !shortcutsOpen &&
       !mobileDrawer,
-    blockMutationsDisabled,
+    blockMutationsDisabled: blockMutationsDisabled || partialSavePending,
+    saveDisabled: isSaving || isMediaBusy,
     selectedBlockId,
     onSave: () => handleSave(isNew && !createdProjectId ? false : undefined),
     onDuplicateSelected: () => {
@@ -1475,14 +1954,14 @@ function ProjectEditorForm({
         { history: 'replace' }
       );
     },
-    onUndo: handleUndoBlocks,
-    onRedo: handleRedoBlocks,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
     onToggleShortcuts: () => setShortcutsOpen((prev) => !prev),
     onTogglePreview: () => {
       if (isDesktopScreen()) {
         setPreviewOpen((prev) => !prev);
       } else {
-        setMobileTab((cur) => (cur === 'preview' ? 'canvas' : 'preview'));
+        setMobilePreviewOpen((cur) => !cur);
       }
     },
     onToggleLibrary: handleToggleLibrary,
@@ -1491,12 +1970,16 @@ function ProjectEditorForm({
       const tabs = ['block', 'project', 'theme', 'media'];
       const targetTab = tabs[tabIndex];
       if (!targetTab) return;
-      setInspectorTab(targetTab);
       if (isDesktopScreen()) {
+        setInspectorTab(targetTab);
         setDesktopInspectorOpen(true);
       } else {
         setMobileDrawer(null);
-        setMobileTab('inspector');
+        setMobilePreviewOpen(false);
+        setQueryParams(
+          { panel: 'inspector', tab: targetTab },
+          { history: 'replace' }
+        );
       }
     },
   });
@@ -1505,7 +1988,7 @@ function ProjectEditorForm({
   const projectSlot = (
     <ProjectSettingsInspector
       state={state}
-      setState={setState}
+      setState={safeSetMetadataState}
       setLocalized={setLocalized}
       tagsText={tagsText}
       setTagsText={setTagsText}
@@ -1530,9 +2013,13 @@ function ProjectEditorForm({
   const themeSlot = (
     <ProjectThemeInspector
       themeSettings={state.theme_settings}
-      onChangeTheme={(nextTheme) =>
-        setState((prev) => ({ ...prev, theme_settings: nextTheme }))
-      }
+      onChangeTheme={(nextTheme) => {
+        if (!canMutateMetadata()) return;
+        applyNextState(
+          (prev) => ({ ...prev, theme_settings: nextTheme }),
+          { actionId: 'theme_edit', groupKey: 'theme' }
+        );
+      }}
       projectTitle={state.title?.[activeTab] || state.title?.en || ''}
       coverUrl={thumbnailPreview || persistedThumbnail?.url || null}
       errors={errors}
@@ -1562,21 +2049,31 @@ function ProjectEditorForm({
       isMediaBusy={isMediaBusy}
       onSelectThumbnailFile={handleThumbnailChange}
       onClearPendingThumbnail={() => {
+        if (!canMutateMetadata()) return;
         setThumbnailFile(null);
         setThumbnailPreview(persistedThumbnail?.url || null);
       }}
       onUploadGalleryFiles={handleUploadGalleryFiles}
       onReorderGalleryItem={async (itemId, delta, isFiltered = false) => {
-        if (isSaving || isMediaBusy) return;
+        if (
+          !canMutateMetadata() ||
+          mediaLockRef.current ||
+          isMediaBusy
+        ) {
+          return;
+        }
         const nextIds = buildReorderedGalleryIds(liveGallery, itemId, delta, {
           isFiltered,
         });
         if (!nextIds) return;
+        mediaLockRef.current = true;
         try {
           await reorderMedia.mutateAsync(nextIds);
           toast.success(t.builder.media.reorderSuccess);
         } catch (err) {
           toast.error(err?.message || t.builder.media.reorderFailed);
+        } finally {
+          mediaLockRef.current = false;
         }
       }}
       onRequestDeleteMedia={(item) => handleDeleteGalleryImage(item)}
@@ -1589,7 +2086,7 @@ function ProjectEditorForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-3 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-hidden"
+      className="flex min-h-0 flex-1 flex-col gap-2 lg:h-full lg:gap-3"
     >
       {/* Warnings & Errors Banner */}
       {(partialSavePending ||
@@ -1597,7 +2094,7 @@ function ProjectEditorForm({
         hasUnresolvedMediaWarning ||
         formError ||
         validationSummary.total > 0) && (
-          <div className="shrink-0 space-y-2">
+          <div className="max-h-36 shrink-0 space-y-2 overflow-y-auto lg:max-h-none lg:overflow-visible">
             <ProjectSaveRecoveryNotice
               visible={partialSavePending}
               createdProjectId={createdProjectId}
@@ -1650,8 +2147,15 @@ function ProjectEditorForm({
       )}
 
       {/* 4-Zone Visual Builder Workspace */}
-      <div className="-mx-3 -mt-3 -mb-3 flex h-[calc(100dvh-56px)] flex-col overflow-hidden bg-[#0B0E0B] sm:-mx-4 sm:-mt-4 sm:-mb-4 lg:mx-0 lg:mt-0 lg:mb-0 lg:h-auto lg:min-h-0 lg:flex-1 lg:gap-3 lg:bg-transparent">
-        <div className={mobileTab === 'preview' ? 'hidden shrink-0 lg:block' : 'shrink-0'}>
+      <div
+        onContextMenu={(e) => {
+          if (shouldSuppressBuilderContextMenu(e.target, { readOnly: mobilePreviewOpen })) {
+            e.preventDefault();
+          }
+        }}
+        className="-mx-3 -mt-2 -mb-3 flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0B0E0B] sm:-mx-4 sm:-mb-4 lg:mx-0 lg:mt-0 lg:mb-0 lg:gap-3 lg:bg-transparent"
+      >
+        <div className={mobilePreviewOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}>
           <BuilderTopBar
             title={
               isNew && !createdProjectId
@@ -1667,12 +2171,25 @@ function ProjectEditorForm({
             onEditingLangChange={setActiveTab}
             viewport={viewport}
             onViewportChange={setViewport}
-            libraryOpen={desktopLibraryOpen || mobileDrawer === 'library' || mobileTab === 'blocks'}
-            inspectorOpen={desktopInspectorOpen || mobileDrawer === 'inspector' || mobileTab === 'inspector'}
+            libraryOpen={desktopLibraryOpen}
+            inspectorOpen={desktopInspectorOpen}
+            mobilePanel={mobilePanel}
+            previewOpen={previewOpen || mobilePreviewOpen}
             onToggleLibrary={handleToggleLibrary}
             onToggleInspector={handleToggleInspector}
-            onPreviewClick={() => setPreviewOpen(true)}
+            onPreviewClick={() => {
+              if (isDesktopScreen()) {
+                setPreviewOpen(true);
+              } else {
+                handleMobileTabChange('preview');
+              }
+            }}
             onShortcutsClick={() => setShortcutsOpen(true)}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            historyDisabled={blockMutationsDisabled || partialSavePending}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
             onCancelClick={handleCancelClick}
             onBackClick={handleBackNavigation}
             onSaveDraft={() => handleSave(false, 'draft')}
@@ -1683,7 +2200,7 @@ function ProjectEditorForm({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row lg:gap-3">
-          {mobileTab === 'preview' && (
+          {mobilePreviewOpen && (
             <ProjectPreviewDialog
               inline
               open={true}
@@ -1697,40 +2214,53 @@ function ProjectEditorForm({
               initialLang={activeTab}
               initialViewport={viewport}
               isRtl={isRtl}
-              onClose={() => handleMobileTabChange('canvas')}
+              onClose={() => setMobilePreviewOpen(false)}
               t={t}
             />
           )}
 
-          {/* Single BlockLibraryPanel instance: desktop rail OR mobile/tablet tab (< lg) */}
+          {/* Single BuilderLeftPanel instance: desktop rail OR mobile/tablet tab (< lg) */}
           <div
-            className={`${
-              mobileTab === 'blocks'
-                ? 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
-                : 'hidden'
-            } ${
-              desktopLibraryOpen
-                ? 'lg:flex lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 lg:flex-col lg:p-0 xl:w-72'
-                : 'lg:hidden'
-            }`}
+            className={
+              !mobilePreviewOpen && mobilePanel === 'blocks'
+                ? desktopLibraryOpen
+                  ? 'flex min-h-0 flex-1 flex-col p-3 lg:h-full lg:w-64 lg:flex-none lg:shrink-0 lg:p-0 xl:w-72'
+                  : 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
+                : desktopLibraryOpen
+                  ? 'hidden lg:flex lg:h-full lg:min-h-0 lg:w-64 lg:shrink-0 lg:flex-col lg:p-0 xl:w-72'
+                  : 'hidden'
+            }
           >
-            <BlockLibraryPanel
-              blocksCount={state.blocks.length}
+            <BuilderLeftPanel
+              activeTab={libraryTab}
+              onTabChange={setLibraryTab}
+              blocks={state.blocks}
+              selectedBlockId={selectedBlockId}
+              editingLang={activeTab}
               blockMutationsDisabled={blockMutationsDisabled}
               insertIndex={insertIndex}
               onClearInsertIndex={() => setInsertIndex(null)}
               onAddBlock={handleAddBlock}
+              onSelectBlock={handleSelectBlockFromOutline}
+              onReorderBlockByIds={handleReorderBlockByIds}
+              openContextMenuBlockId={contextMenu?.blockId ?? null}
+              openContextMenuOrigin={contextMenu?.originPanel ?? null}
+              contextMenuId={contextMenuId}
+              onOpenContextMenu={handleOpenContextMenu}
               onClose={() => {
                 setMobileDrawer(null);
-                setMobileTab('canvas');
-                if (isDesktopScreen()) setDesktopLibraryOpen(false);
+                if (isDesktopScreen()) {
+                  setDesktopLibraryOpen(false);
+                } else {
+                  setQueryParam('panel', 'canvas', { history: 'push' });
+                }
               }}
             />
           </div>
 
           <div
             className={
-              mobileTab === 'canvas'
+              !mobilePreviewOpen && mobilePanel === 'canvas'
                 ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2.5 lg:p-0'
                 : 'hidden lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col lg:overflow-hidden'
             }
@@ -1755,9 +2285,19 @@ function ProjectEditorForm({
                 })
               }
               blockMutationsDisabled={blockMutationsDisabled}
+              isSaving={isSaving}
+              isMediaBusy={isMediaBusy}
+              hasUnsupportedBlocks={liveValidation.hasUnsupportedBlocks}
+              partialSavePending={partialSavePending}
               isNew={isNew && !createdProjectId}
               isUploading={uploadGallery.isPending}
               uploadingBlockId={uploadingBlockId}
+              scrollRequest={scrollRequest}
+              isCanvasVisible={!isMobileViewport || (!mobilePreviewOpen && mobilePanel === 'canvas')}
+              onOpenContextMenu={handleOpenContextMenu}
+              openContextMenuBlockId={contextMenu?.blockId ?? null}
+              openContextMenuOrigin={contextMenu?.originPanel ?? null}
+              contextMenuId={contextMenuId}
               onSelectBlock={(id) => {
                 setQueryParams({ tab: 'block', block: id }, { history: 'push' });
                 if (isDesktopScreen()) {
@@ -1765,9 +2305,14 @@ function ProjectEditorForm({
                 }
               }}
               onMoveBlock={handleMoveBlock}
+              onMoveBlockById={handleMoveBlockById}
               onDuplicateBlock={handleDuplicateBlock}
+              onDuplicateBlockById={handleDuplicateBlockById}
               onRequestRemoveBlock={handleRequestRemoveBlock}
+              onRequestRemoveBlockById={handleRequestRemoveBlockById}
               onQuickAddBlock={handleAddBlock}
+              onQuickInsertBlock={handleQuickInsertBlock}
+              onInsertBlockRelative={handleInsertBlockRelative}
               onInsertAtIndex={(idx) => openLibraryForInsertion(idx)}
               onReorderBlock={handleReorderBlock}
               onDropLibraryBlock={handleAddBlock}
@@ -1777,24 +2322,32 @@ function ProjectEditorForm({
               onMoveBlockMedia={handleBlockMoveMedia}
               onRemoveBlockMedia={handleBlockRemoveMedia}
               onOpenBlockSettings={(id) => {
-                setQueryParams({ tab: 'block', block: id }, { history: 'push' });
                 setMobileDrawer(null);
-                setMobileTab('inspector');
+                setMobilePreviewOpen(false);
+                if (isDesktopScreen()) {
+                  setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+                  setDesktopInspectorOpen(true);
+                } else {
+                  setQueryParams(
+                    { panel: 'inspector', tab: 'block', block: id },
+                    { history: 'push' }
+                  );
+                }
               }}
             />
           </div>
 
           {/* Single BuilderInspector instance: desktop rail OR mobile/tablet tab (< lg) */}
           <div
-            className={`${
-              mobileTab === 'inspector'
-                ? 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
-                : 'hidden'
-            } ${
-              desktopInspectorOpen
-                ? 'lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:p-0 xl:w-96'
-                : 'lg:hidden'
-            }`}
+            className={
+              !mobilePreviewOpen && mobilePanel === 'inspector'
+                ? desktopInspectorOpen
+                  ? 'flex min-h-0 flex-1 flex-col p-3 lg:h-full lg:w-80 lg:flex-none lg:shrink-0 lg:p-0 xl:w-96'
+                  : 'flex min-h-0 flex-1 flex-col p-3 lg:hidden'
+                : desktopInspectorOpen
+                  ? 'hidden lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:p-0 xl:w-96'
+                  : 'hidden'
+            }
           >
             <BuilderInspector
               activeTab={inspectorTab}
@@ -1821,8 +2374,11 @@ function ProjectEditorForm({
               mediaSlot={mediaSlot}
               onClose={() => {
                 setMobileDrawer(null);
-                setMobileTab('canvas');
-                if (isDesktopScreen()) setDesktopInspectorOpen(false);
+                if (isDesktopScreen()) {
+                  setDesktopInspectorOpen(false);
+                } else {
+                  setQueryParam('panel', 'canvas', { history: 'push' });
+                }
               }}
             />
           </div>
@@ -1891,8 +2447,8 @@ function ProjectEditorForm({
         </div>
 
         <MobileBottomNav
-          activeTab={mobileTab}
-          previewOpen={previewOpen}
+          activeTab={mobilePanel}
+          previewOpen={previewOpen || mobilePreviewOpen}
           onTabChange={handleMobileTabChange}
           onPreviewClick={() => handleMobileTabChange('preview')}
           isRtl={isRtl}
@@ -1912,6 +2468,67 @@ function ProjectEditorForm({
             onAddClick={() => openLibraryForInsertion(null)}
           />
         </div>
+
+        <BlockContextMenu
+          id={contextMenuId}
+          isOpen={
+            Boolean(contextMenu) &&
+            !mobilePreviewOpen &&
+            !previewOpen &&
+            !publishDialogMode &&
+            !blockToRemove &&
+            !mediaToDelete &&
+            !pickerBlockId &&
+            !showCancelConfirm &&
+            !shortcutsOpen
+          }
+          blockId={contextMenu?.blockId ?? null}
+          blocks={state.blocks}
+          anchor={contextMenu?.anchor ?? null}
+          triggerRef={contextMenuTriggerRef}
+          focusRestoreRef={contextMenuFocusRestoreRef}
+          isRtl={isRtl}
+          isMobile={isMobileViewport}
+          labels={
+            ws.contextMenu || {
+              moreActions: isRtl ? 'خيارات إضافية' : 'More actions',
+              blockActions: isRtl ? 'إجراءات البلوك' : 'Block actions',
+              editSettings: isRtl ? 'تعديل الإعدادات' : 'Edit settings',
+              duplicate: ws.duplicateBlock || (isRtl ? 'تكرار البلوك' : 'Duplicate block'),
+              moveUp: ws.moveEarlier || (isRtl ? 'تحريك لأعلى' : 'Move up'),
+              moveDown: ws.moveLater || (isRtl ? 'تحريك لأسفل' : 'Move down'),
+              insertAbove: isRtl ? 'إدراج بالأعلى' : 'Insert above',
+              insertBelow: isRtl ? 'إدراج بالأسفل' : 'Insert below',
+              deleteBlock: ws.removeBlock || (isRtl ? 'حذف البلوك' : 'Delete block'),
+              chooseBlockType: isRtl ? 'اختر نوع البلوك' : 'Choose block type',
+              back: isRtl ? 'رجوع' : 'Back',
+            }
+          }
+          blockIcons={BLOCK_ICONS}
+          blockMutationsDisabled={blockMutationsDisabled}
+          isSaving={isSaving}
+          isMediaBusy={isMediaBusy}
+          hasUnsupportedBlocks={liveValidation.hasUnsupportedBlocks}
+          partialSavePending={partialSavePending}
+          onClose={handleCloseContextMenu}
+          onEditSettings={(id) => {
+            setMobileDrawer(null);
+            setMobilePreviewOpen(false);
+            if (isDesktopScreen()) {
+              setQueryParams({ tab: 'block', block: id }, { history: 'push' });
+              setDesktopInspectorOpen(true);
+            } else {
+              setQueryParams(
+                { panel: 'inspector', tab: 'block', block: id },
+                { history: 'push' }
+              );
+            }
+          }}
+          onDuplicateBlock={handleDuplicateBlockById}
+          onMoveBlock={handleMoveBlockById}
+          onInsertBlock={handleInsertBlockRelative}
+          onRequestDelete={handleRequestRemoveBlockById}
+        />
       </div>
 
       {/* Block Removal Confirmation Modal */}
@@ -2156,7 +2773,7 @@ export default function ProjectEditorClient({ projectId = 'new' }) {
       isNew={isNew}
       initialProject={isNew ? null : project}
       categories={categories}
-      liveGallery={project?.gallery || []}
+      liveGallery={Array.isArray(project?.gallery) ? project.gallery : null}
       isFetchingProject={isFetchingProject}
       onRefetchProject={refetchProject}
     />

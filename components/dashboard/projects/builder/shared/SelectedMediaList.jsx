@@ -9,10 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useDashboardLocale } from '../../../i18n';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 
 function MediaThumb({ id, url }) {
   const [failedUrl, setFailedUrl] = useState(null);
-  const isBroken = !url || failedUrl === url;
+  const displayUrl = resolveDashboardMediaUrl(url);
+  const isBroken = !displayUrl || failedUrl === displayUrl;
 
   if (isBroken) {
     return (
@@ -25,9 +27,9 @@ function MediaThumb({ id, url }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={url}
+      src={displayUrl}
       alt={`Media #${id}`}
-      onError={() => setFailedUrl(url)}
+      onError={() => setFailedUrl(displayUrl)}
       className="h-9 w-12 shrink-0 rounded-md border border-[var(--studio-border)] object-cover"
     />
   );

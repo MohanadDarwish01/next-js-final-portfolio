@@ -25,28 +25,37 @@ export default function ProjectSaveStatus({
   const label = labels[status] || status;
 
   return (
-    <span
+    <Badge
+      variant={meta.variant}
+      dot={meta.dot}
       role="status"
       aria-live="polite"
       title={label}
       aria-label={label}
-      className="inline-flex shrink-0 items-center"
+      className="h-6 shrink-0 self-center"
     >
-      <Badge variant={meta.variant} dot={meta.dot}>
-        {meta.spin && (
-          <Loader2
-            className="h-3 w-3 animate-spin motion-reduce:animate-none"
-            aria-hidden="true"
-          />
-        )}
-        {meta.icon === 'check' && (
-          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-        )}
-        {meta.icon === 'alert' && (
-          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-        )}
-        <span>{label}</span>
-      </Badge>
-    </span>
+      {meta.spin && (
+        <Loader2
+          className="block size-3 shrink-0 animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+      )}
+
+      {meta.icon === 'check' && (
+        <CheckCircle2
+          className="block size-3 shrink-0"
+          aria-hidden="true"
+        />
+      )}
+
+      {meta.icon === 'alert' && (
+        <AlertTriangle
+          className="block size-3 shrink-0"
+          aria-hidden="true"
+        />
+      )}
+
+      {label}
+    </Badge>
   );
 }

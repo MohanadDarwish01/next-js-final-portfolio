@@ -19,10 +19,21 @@ function detectIsMac() {
 export default function ShortcutsModal({ open = false, onClose }) {
   const { isRtl } = useDashboardLocale();
   const [isMac] = useState(detectIsMac);
+  const dialogRef = useRef(null);
   const closeBtnRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -31,14 +42,36 @@ export default function ShortcutsModal({ open = false, onClose }) {
     }, 10);
 
     const handleKeyDown = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
 
-      if (!isEditableTarget(e.target)) {
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+
+      if (!e.repeat && !isEditableTarget(e.target)) {
         const hasMod = Boolean(e.metaKey || e.ctrlKey);
         if (
           (e.key === '?' && !hasMod && !e.altKey) ||
@@ -46,7 +79,7 @@ export default function ShortcutsModal({ open = false, onClose }) {
         ) {
           e.preventDefault();
           e.stopPropagation();
-          onClose?.();
+          onCloseRef.current?.();
         }
       }
     };
@@ -56,8 +89,11 @@ export default function ShortcutsModal({ open = false, onClose }) {
       window.clearTimeout(timer);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown, true);
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -141,14 +177,16 @@ export default function ShortcutsModal({ open = false, onClose }) {
 
   return createPortal(
     <div
+      data-dashboard-theme="studio"
       dir={isRtl ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-modal-title"
-      onClick={onClose}
+      onClick={() => onCloseRef.current?.()}
       className="fixed inset-0 z-[1050] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
       <div
+        ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-2xl border border-[#242B24] bg-[#0D110D] p-5 text-[#E5E9E5] shadow-2xl"
       >
@@ -175,9 +213,9 @@ export default function ShortcutsModal({ open = false, onClose }) {
           <button
             ref={closeBtnRef}
             type="button"
-            onClick={onClose}
+            onClick={() => onCloseRef.current?.()}
             aria-label={isRtl ? 'إغلاق' : 'Close'}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#3A463A] hover:text-white focus:outline-none"
+            className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#3A463A] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

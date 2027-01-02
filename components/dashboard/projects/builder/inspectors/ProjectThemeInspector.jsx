@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Eye, Palette, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import {
   AccordionSection,
   Badge,
@@ -42,6 +43,7 @@ export default function ProjectThemeInspector({
   });
   const [collapsedForErrors, setCollapsedForErrors] = useState({});
   const [failedCoverUrl, setFailedCoverUrl] = useState(null);
+  const resolvedCoverUrl = resolveDashboardMediaUrl(coverUrl);
 
   const canReset = hasResettableThemeSettings(themeSettings);
 
@@ -146,12 +148,12 @@ export default function ProjectThemeInspector({
       {/* Local Theme Mini Preview */}
       <div className="overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface-input)]">
         <div className="relative h-28 w-full overflow-hidden bg-[var(--studio-bg)]">
-          {showCoverImg && (
+          {Boolean(resolvedCoverUrl) && failedCoverUrl !== resolvedCoverUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={coverUrl}
+              src={resolvedCoverUrl}
               alt=""
-              onError={() => setFailedCoverUrl(coverUrl)}
+              onError={() => setFailedCoverUrl(resolvedCoverUrl)}
               className="h-full w-full object-cover"
             />
           )}
@@ -294,8 +296,8 @@ export default function ProjectThemeInspector({
                 <span
                   className={`inline-block h-4 w-4 transform rounded-full transition-transform motion-reduce:transition-none ${
                     showTocValue
-                      ? `translate-x-5 bg-[var(--studio-accent)] ${isRtl ? '-translate-x-5' : ''}`
-                      : `translate-x-1 bg-[var(--studio-muted)] ${isRtl ? '-translate-x-1' : ''}`
+                      ? `${isRtl ? '-translate-x-[22px]' : 'translate-x-[22px]'} bg-[var(--studio-accent)]`
+                      : `${isRtl ? '-translate-x-0.5' : 'translate-x-0.5'} bg-[var(--studio-muted)]`
                   }`}
                 />
               </button>

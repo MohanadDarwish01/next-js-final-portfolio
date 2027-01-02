@@ -7,8 +7,17 @@ import {
 export const BUILDER_INSPECTOR_TABS = ['project', 'block', 'theme', 'media'];
 export const BUILDER_CONTENT_LANGS = ['en', 'ar'];
 export const BUILDER_VIEWPORTS = ['desktop', 'tablet', 'mobile'];
+export const BUILDER_MOBILE_PANELS = ['canvas', 'blocks', 'inspector'];
+export const BUILDER_LIBRARY_TABS = ['blocks', 'outline'];
+
 
 export const BUILDER_QUERY_SCHEMA = {
+  panel: {
+    type: 'enum',
+    allowed: BUILDER_MOBILE_PANELS,
+    defaultValue: 'canvas',
+    history: 'push',
+  },
   tab: {
     type: 'enum',
     allowed: BUILDER_INSPECTOR_TABS,
@@ -36,6 +45,13 @@ export const BUILDER_QUERY_SCHEMA = {
     allowed: BUILDER_VIEWPORTS,
     defaultValue: 'desktop',
     history: 'replace',
+  },
+  library: {
+    type: 'enum',
+    allowed: BUILDER_LIBRARY_TABS,
+    defaultValue: 'blocks',
+    history: 'replace',
+    omitDefault: true,
   },
 };
 

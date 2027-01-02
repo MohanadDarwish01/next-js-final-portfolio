@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, ImageOff, ShieldAlert, X } from 'lucide-react';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import { Badge } from '../../../ui';
 import { isSafeMediaUrl } from '../shared/mediaUsageUtils';
 
@@ -138,7 +139,7 @@ export default function MediaPreviewDialog({
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={item.url}
+                src={resolveDashboardMediaUrl(item.url)}
                 alt={`Media #${item.id}`}
                 onError={() => setFailedUrl(item.url)}
                 className="max-h-[55vh] w-auto object-contain"

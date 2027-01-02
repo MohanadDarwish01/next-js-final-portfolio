@@ -65,6 +65,48 @@ export function findUnresolvedMediaReferences(blocks = [], validMediaIds = new S
 }
 
 /**
+ * Reconcile active field errors after a local state edit.
+ * Clears errors on fields that were edited and are now valid, while preserving
+ * unrelated errors (including server 422 errors on unedited fields).
+ */
+export function reconcileValidationErrors(
+  prevErrors = {},
+  prevState = {},
+  nextState = {},
+  nextValidationErrors = {},
+  formatErrorFn = (code) => code
+) {
+  const keys = Object.keys(prevErrors || {});
+  if (keys.length === 0) return prevErrors;
+
+  let changed = false;
+  const next = {};
+
+  for (const key of keys) {
+    if (key in nextValidationErrors) {
+      next[key] = [formatErrorFn(nextValidationErrors[key])];
+      continue;
+    }
+
+    const rootField = key.split('.')[0];
+    const fieldChanged =
+      rootField === 'blocks'
+        ? prevState?.blocks !== nextState?.blocks
+        : rootField === 'theme_settings'
+          ? prevState?.theme_settings !== nextState?.theme_settings
+          : prevState?.[rootField] !== nextState?.[rootField];
+
+    if (fieldChanged) {
+      changed = true;
+    } else {
+      next[key] = prevErrors[key];
+    }
+  }
+
+  return changed ? next : prevErrors;
+}
+
+/**
  * Find any gallery mediaId referenced by existing blocks (or media URL in chapters).
  */
 export function findBlocksReferencingMedia(blocks = [], mediaId) {

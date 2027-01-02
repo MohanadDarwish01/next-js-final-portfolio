@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import ProjectEditorClient from '@/components/dashboard/ProjectEditorClient';
 import { requireTenantSession } from '@/lib/dashboard-api/guards';
 
@@ -11,6 +12,7 @@ function ProjectEditorFallback() {
 }
 
 export default async function DashboardProjectDetailPage({ params }) {
+  await connection();
   await requireTenantSession();
   const { id } = await params;
 

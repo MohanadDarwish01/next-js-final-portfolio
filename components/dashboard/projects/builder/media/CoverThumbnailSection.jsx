@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ImageOff, RotateCcw, ShieldAlert, Upload } from 'lucide-react';
+import { resolveDashboardMediaUrl } from '@/lib/dashboard/media/dashboardMediaUrl';
 import { Badge, Button } from '../../../ui';
 
 export default function CoverThumbnailSection({
@@ -17,8 +18,9 @@ export default function CoverThumbnailSection({
 }) {
   const [failedUrl, setFailedUrl] = useState(null);
   const copy = t?.builder?.media || {};
+  const resolvedPreview = resolveDashboardMediaUrl(thumbnailPreview);
 
-  const showImage = Boolean(thumbnailPreview) && failedUrl !== thumbnailPreview;
+  const showImage = Boolean(resolvedPreview) && failedUrl !== resolvedPreview;
   const inputDisabled = disabled || coverReplacementBlocked;
 
   return (
@@ -38,9 +40,9 @@ export default function CoverThumbnailSection({
         {showImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={thumbnailPreview}
+            src={resolvedPreview}
             alt={copy.coverAlt || (isRtl ? 'معاينة الغلاف' : 'Cover preview')}
-            onError={() => setFailedUrl(thumbnailPreview)}
+            onError={() => setFailedUrl(resolvedPreview)}
             className="h-full w-full object-cover"
           />
         ) : (

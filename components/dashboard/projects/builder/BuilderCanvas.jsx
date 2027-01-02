@@ -1,19 +1,25 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  Copy,
   GripVertical,
   Layers,
+  MoreVertical,
   Plus,
   SlidersHorizontal,
-  Trash2,
 } from 'lucide-react';
 import { Badge, Button, EmptyState } from '../../ui';
 import { useDashboardLocale } from '../../i18n';
+import { BLOCK_ICONS } from './BlockLibraryPanel';
+import { BlockContextMenu } from './BlockContextMenu';
+import QuickInsertPicker from './QuickInsertPicker';
+import QuickInsertTrigger from './QuickInsertTrigger';
+import { isEditableTarget as isContextMenuEditableTarget } from './shared/blockContextMenuUtils';
+import {
+  createQuickInsertTarget,
+  getQuickInsertAvailability,
+} from './shared/quickInsertUtils';
 import { BUILDER_LIMITS, getBlockDefinition } from './blockRegistry';
 import { isValidHexColor } from './builderValidation';
 import {
@@ -28,8 +34,8 @@ import MediaBlockCanvasRenderer from './renderers/MediaBlockCanvasRenderer';
 
 const VIEWPORT_CLASSES = {
   desktop: 'w-full max-w-full',
-  tablet: 'mx-auto w-full max-w-[768px]',
-  mobile: 'mx-auto w-full max-w-[390px]',
+  tablet: 'w-full max-w-full lg:mx-auto lg:max-w-[768px]',
+  mobile: 'w-full max-w-full lg:mx-auto lg:max-w-[390px]',
 };
 
 export default function BuilderCanvas({
@@ -43,14 +49,30 @@ export default function BuilderCanvas({
   onLoadEmbedPreview,
   onUnloadEmbedPreview,
   blockMutationsDisabled = false,
+  readOnly = false,
+  isSaving = false,
+  isMediaBusy = false,
+  hasUnsupportedBlocks = false,
+  partialSavePending = false,
   isNew = false,
   isUploading = false,
   uploadingBlockId = null,
+  scrollRequest = null,
+  isCanvasVisible = true,
+  onOpenContextMenu = null,
+  openContextMenuBlockId = null,
+  openContextMenuOrigin = null,
+  contextMenuId: sharedContextMenuId = null,
   onSelectBlock,
   onMoveBlock,
+  onMoveBlockById,
   onDuplicateBlock,
+  onDuplicateBlockById,
   onRequestRemoveBlock,
+  onRequestRemoveBlockById,
   onQuickAddBlock,
+  onQuickInsertBlock,
+  onInsertBlockRelative,
   onInsertAtIndex,
   onReorderBlock,
   onDropLibraryBlock,
@@ -68,6 +90,46 @@ export default function BuilderCanvas({
   const [dropTarget, setDropTarget] = useState(null); // { index, position: 'before' | 'after' } | null
   const [emptyDragOver, setEmptyDragOver] = useState(false);
   const [isDraggingBlock, setIsDraggingBlock] = useState(false);
+  const [contextMenu, setContextMenu] = useState(null); // { blockId, anchor } | null
+  const [quickInsert, setQuickInsert] = useState(null); // { target, anchor, key } | null
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const moreTriggerRef = useRef(null);
+  const focusRestoreRef = useRef(null);
+  const quickInsertTriggerRef = useRef(null);
+  const canvasScrollRef = useRef(null);
+  const lastHandledScrollNonceRef = useRef(null);
+  const lastScrolledSelectedIdRef = useRef(null);
+  const localContextMenuId = useId();
+  const quickInsertId = useId();
+  const contextMenuId = sharedContextMenuId || localContextMenuId;
+  const handleCloseContextMenu = useCallback(() => setContextMenu(null), []);
+  const handleCloseQuickInsert = useCallback(() => {
+    quickInsertTriggerRef.current = null;
+    setQuickInsert(null);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  const menuLabels = ws.contextMenu || {
+    moreActions: isRtl ? 'خيارات إضافية' : 'More actions',
+    blockActions: isRtl ? 'إجراءات البلوك' : 'Block actions',
+    editSettings: isRtl ? 'تعديل الإعدادات' : 'Edit settings',
+    duplicate: ws.duplicateBlock || (isRtl ? 'تكرار البلوك' : 'Duplicate block'),
+    moveUp: ws.moveEarlier || (isRtl ? 'تحريك لأعلى' : 'Move up'),
+    moveDown: ws.moveLater || (isRtl ? 'تحريك لأسفل' : 'Move down'),
+    insertAbove: isRtl ? 'إدراج بالأعلى' : 'Insert above',
+    insertBelow: isRtl ? 'إدراج بالأسفل' : 'Insert below',
+    deleteBlock: ws.removeBlock || (isRtl ? 'حذف البلوك' : 'Delete block'),
+    chooseBlockType: isRtl ? 'اختر نوع البلوك' : 'Choose block type',
+    back: isRtl ? 'رجوع' : 'Back',
+  };
 
   useEffect(() => {
     if (!isDraggingBlock) return;
@@ -90,22 +152,96 @@ export default function BuilderCanvas({
   }, [isDraggingBlock]);
 
   useEffect(() => {
-    if (!selectedBlockId) return;
+    const hasNewNonce =
+      scrollRequest?.nonce != null &&
+      lastHandledScrollNonceRef.current !== scrollRequest.nonce;
+    const selectionChanged = selectedBlockId !== lastScrolledSelectedIdRef.current;
+
+    if (!hasNewNonce && !selectionChanged) return;
+
+    const targetId = hasNewNonce
+      ? (scrollRequest?.blockId ?? selectedBlockId)
+      : selectedBlockId;
+    if (!targetId || !isCanvasVisible) return;
+
     const rafId = window.requestAnimationFrame(() => {
-      const el = document.getElementById(`builder-block-${selectedBlockId}`);
-      if (!el) return;
+      const el = document.getElementById(`builder-block-${targetId}`);
+      if (!el || el.getClientRects().length === 0) return;
+
+      if (hasNewNonce && scrollRequest?.nonce != null) {
+        lastHandledScrollNonceRef.current = scrollRequest.nonce;
+      }
+      lastScrolledSelectedIdRef.current = selectedBlockId;
+
       const reduced =
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      el.scrollIntoView({
-        behavior: reduced ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      const container = canvasScrollRef.current;
+      if (container && container.contains(el)) {
+        const containerRect = container.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const targetTop = Math.max(
+          0,
+          container.scrollTop + (elRect.top - containerRect.top) - 24
+        );
+        container.scrollTo({
+          top: targetTop,
+          behavior: reduced ? 'auto' : 'smooth',
+        });
+      } else {
+        el.scrollIntoView({
+          behavior: reduced ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [selectedBlockId]);
+  }, [selectedBlockId, scrollRequest?.blockId, scrollRequest?.nonce, isCanvasVisible, blocks.length]);
 
   const atLimit = blocks.length >= BUILDER_LIMITS.maxBlocks;
   const disableMutations = atLimit || blockMutationsDisabled;
+  const quickInsertAvailability = getQuickInsertAvailability({
+    blocksCount: blocks.length,
+    blockMutationsDisabled,
+    isSaving,
+    isMediaBusy,
+    hasUnsupportedBlocks,
+    partialSavePending,
+  });
+  const quickInsertReason = quickInsertAvailability.reasonKey
+    ? menuLabels[quickInsertAvailability.reasonKey] || ws.blockMutationsLocked
+    : null;
+  const quickInsertLabels = ws.quickInsert || {
+    title: isRtl ? 'إدراج كتلة' : 'Insert Block',
+    searchPlaceholder: isRtl ? 'ابحث عن نوع الكتلة...' : 'Search block types...',
+    searchAria: isRtl ? 'ابحث عن نوع الكتلة' : 'Search block types',
+    clearSearch: isRtl ? 'مسح البحث' : 'Clear search',
+    close: isRtl ? 'إغلاق قائمة الإدراج' : 'Close insert menu',
+    noMatches: isRtl ? 'لا توجد كتل مطابقة لبحثك.' : 'No blocks match your search.',
+    insertBeforeFirst: isRtl ? 'إدراج كتلة في البداية' : 'Insert block at beginning',
+    insertAfterBlock: isRtl ? 'إدراج كتلة بعد' : 'Insert block after',
+    insertAtEnd: isRtl ? 'إدراج كتلة في النهاية' : 'Insert block at end',
+  };
+  const isQuickInsertOpen = Boolean(
+    quickInsert &&
+      !readOnly &&
+      !isDraggingBlock &&
+      !quickInsertAvailability.disabled &&
+      !openContextMenuBlockId &&
+      !contextMenu
+  );
+  const openQuickInsertAt = (target, triggerEl, key) => {
+    if (!target || quickInsertAvailability.disabled || readOnly) return;
+    if (isQuickInsertOpen && quickInsert?.key === key) {
+      handleCloseQuickInsert();
+      return;
+    }
+    quickInsertTriggerRef.current = triggerEl;
+    setQuickInsert({
+      key,
+      target,
+      anchor: { type: 'rect', rect: triggerEl.getBoundingClientRect() },
+    });
+  };
   const scopedAccent =
     typeof projectTheme?.accentColor === 'string' &&
       isValidHexColor(projectTheme.accentColor)
@@ -119,8 +255,13 @@ export default function BuilderCanvas({
         <span className="flex items-center gap-1.5 font-mono uppercase tracking-wider rtl:font-sans rtl:tracking-normal">
           <span className="h-1.5 w-1.5 rounded-full bg-[#A8FF35] lg:hidden" aria-hidden="true" />
           <span>
-            {ws.canvasTitle} · {ws.viewports[viewport] || viewport}
-            <span className="lg:hidden">{viewport === 'mobile' ? ' (100%)' : ''}</span>
+            {ws.canvasTitle} ·{' '}
+            <span className="lg:hidden">
+              {ws.viewports?.responsive || (isRtl ? 'متجاوب' : 'Responsive')}
+            </span>
+            <span className="hidden lg:inline">
+              {ws.viewports[viewport] || viewport}
+            </span>
           </span>
         </span>
         <span className="font-mono tabular-nums">
@@ -138,6 +279,7 @@ export default function BuilderCanvas({
 
       {/* Scrollable Viewport Frame (independent x/y scroll prevents page overflow) */}
       <div
+        ref={canvasScrollRef}
         onDragEnter={(e) => {
           const types = e.dataTransfer?.types;
           if (!types) return;
@@ -155,6 +297,7 @@ export default function BuilderCanvas({
             setDropTarget(null);
           }
         }}
+
         className="min-h-0 flex-1 overflow-x-auto overflow-y-auto p-4 pb-8 sm:p-6 sm:pb-8"
       >
         <div
@@ -192,34 +335,75 @@ export default function BuilderCanvas({
                 title={ws.canvasEmptyTitle}
                 description={ws.canvasEmptyDesc}
                 action={
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={Plus}
-                      disabled={disableMutations}
-                      onClick={() => onQuickAddBlock?.('full_image', 0)}
-                    >
-                      {getBlockDefinition('full_image')?.label?.[lang] || 'Full Image'}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={Plus}
-                      disabled={disableMutations}
-                      onClick={() => onQuickAddBlock?.('heading_text', 0)}
-                    >
-                      {getBlockDefinition('heading_text')?.label?.[lang] || 'Heading & Text'}
-                    </Button>
-                  </div>
+                  onQuickInsertBlock ? (
+                    <QuickInsertTrigger
+                      label={ws.addBlock}
+                      ariaLabel={quickInsertLabels.title}
+                      disabled={quickInsertAvailability.disabled}
+                      disabledReason={quickInsertReason}
+                      expanded={isQuickInsertOpen && quickInsert?.key === 'empty'}
+                      controlsId={quickInsertId}
+                      onClick={(btn) =>
+                        openQuickInsertAt(
+                          createQuickInsertTarget({ mode: 'empty' }),
+                          btn,
+                          'empty'
+                        )
+                      }
+                    />
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={Plus}
+                        disabled={disableMutations}
+                        onClick={() => onQuickAddBlock?.('full_image', 0)}
+                      >
+                        {getBlockDefinition('full_image')?.label?.[lang] || 'Full Image'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={Plus}
+                        disabled={disableMutations}
+                        onClick={() => onQuickAddBlock?.('heading_text', 0)}
+                      >
+                        {getBlockDefinition('heading_text')?.label?.[lang] || 'Heading & Text'}
+                      </Button>
+                    </div>
+                  )
                 }
                 className="min-h-[300px]"
               />
             </div>
           ) : (
-            blocks.map((block, idx) => {
+            <>
+              {!readOnly && !isDraggingBlock && onQuickInsertBlock && (
+                <QuickInsertTrigger
+                  label={ws.addBlock}
+                  ariaLabel={quickInsertLabels.insertBeforeFirst}
+                  disabled={quickInsertAvailability.disabled}
+                  disabledReason={quickInsertReason}
+                  expanded={isQuickInsertOpen && quickInsert?.key === 'before-first'}
+                  controlsId={quickInsertId}
+                  onClick={(btn) =>
+                    openQuickInsertAt(
+                      createQuickInsertTarget({ mode: 'before', targetBlockId: blocks[0].id }),
+                      btn,
+                      'before-first'
+                    )
+                  }
+                />
+              )}
+              {blocks.map((block, idx) => {
               const def = getBlockDefinition(block.type);
+              const BlockIcon = BLOCK_ICONS[block.type] || Layers;
               const isSelected = selectedBlockId === block.id;
+              const isMenuOpenHere = onOpenContextMenu
+                ? openContextMenuOrigin === 'canvas' &&
+                  String(openContextMenuBlockId) === String(block.id)
+                : String(contextMenu?.blockId) === String(block.id);
               const isSupported = Boolean(def);
               const label = def?.label?.[lang] || def?.label?.en || block.type;
               const previewText =
@@ -330,18 +514,69 @@ export default function BuilderCanvas({
                         }
                       }
                     }}
+
+                    onKeyDown={(e) => {
+                      if (readOnly) return;
+                      if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
+                        if (isContextMenuEditableTarget(e.target)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        if (onOpenContextMenu) {
+                          onOpenContextMenu({
+                            blockId: block.id,
+                            anchor: { type: 'rect', rect },
+                            originPanel: 'canvas',
+                            triggerEl: null,
+                            focusRestoreEl: e.currentTarget,
+                          });
+                          return;
+                        }
+                        moreTriggerRef.current = null;
+                        focusRestoreRef.current = e.currentTarget;
+                        setContextMenu({
+                          blockId: block.id,
+                          anchor: {
+                            type: 'rect',
+                            rect,
+                          },
+                        });
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      if (readOnly || isContextMenuEditableTarget(e.target)) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (onOpenContextMenu) {
+                        onOpenContextMenu({
+                          blockId: block.id,
+                          anchor: { type: 'point', x: e.clientX, y: e.clientY },
+                          originPanel: 'canvas',
+                          triggerEl: null,
+                          focusRestoreEl: e.currentTarget,
+                        });
+                        return;
+                      }
+                      moreTriggerRef.current = null;
+                      focusRestoreRef.current = e.currentTarget;
+                      setContextMenu({
+                        blockId: block.id,
+                        anchor: { type: 'point', x: e.clientX, y: e.clientY },
+                      });
+                    }}
                     className={`group relative scroll-mt-6 rounded-xl border p-3.5 transition-colors ${draggedIndex === idx ? 'opacity-50' : ''
                       } ${isSelected
                         ? 'border-[var(--studio-accent)] bg-[var(--studio-surface)]'
                         : 'border-[var(--studio-border)] bg-[var(--studio-surface)]/80 hover:border-[var(--studio-border-hover)]'
                       }`}
                   >
-                    {/* Accessible Toolbar: Selection button + sibling Action buttons (no nested interactives) */}
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    {/* Accessible Header: Start (handle, index, icon, name, optional type) + End (Settings, More) */}
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
                       <button
                         type="button"
                         aria-pressed={isSelected}
                         aria-label={`${ws.selectBlock}: ${label}`}
+                        title={label}
                         onClick={() => onSelectBlock?.(block.id)}
                         className="studio-focus-ring flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-start"
                       >
@@ -353,14 +588,22 @@ export default function BuilderCanvas({
                         )}
                         <span
                           dir="ltr"
-                          className="font-mono text-[11px] font-bold text-[var(--studio-accent)]"
+                          className="shrink-0 font-mono text-[11px] font-bold text-[var(--studio-accent)]"
                         >
                           {String(idx + 1).padStart(2, '0')}
                         </span>
-                        <span className="truncate text-xs font-bold text-[var(--studio-text)]">
+                        <BlockIcon
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--studio-muted)]"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 truncate text-xs font-bold text-[var(--studio-text)]">
                           {label}
                         </span>
-                        <Badge variant={isSupported ? 'neutral' : 'warning'} mono>
+                        <Badge
+                          variant={isSupported ? 'neutral' : 'warning'}
+                          mono
+                          className="hidden shrink-0 @md:inline-flex"
+                        >
                           {isSupported ? block.type : ws.preservedUnsupported}
                         </Badge>
                       </button>
@@ -369,57 +612,60 @@ export default function BuilderCanvas({
                         {onOpenBlockSettings && (
                           <button
                             type="button"
+                            draggable={false}
                             onClick={(e) => {
                               e.stopPropagation();
                               onOpenBlockSettings(block.id);
                             }}
                             aria-label={isRtl ? 'إعدادات البلوك' : 'Block settings'}
                             title={isRtl ? 'إعدادات البلوك' : 'Block settings'}
-                            className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#242B24] bg-[#141A14] text-[#9CA39C] transition-colors hover:border-[#A8FF35] hover:text-[#A8FF35] lg:hidden"
+                            className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] lg:h-7 lg:w-7"
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={idx === 0 || blockMutationsDisabled}
-                          onClick={() => onMoveBlock?.(idx, -1)}
-                          aria-label={ws.moveEarlier}
-                          title={ws.moveEarlier}
-                          className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === blocks.length - 1 || blockMutationsDisabled}
-                          onClick={() => onMoveBlock?.(idx, 1)}
-                          aria-label={ws.moveLater}
-                          title={ws.moveLater}
-                          className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={disableMutations || !isSupported}
-                          onClick={() => onDuplicateBlock?.(idx)}
-                          aria-label={ws.duplicateBlock}
-                          title={ws.duplicateBlock}
-                          className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={blockMutationsDisabled}
-                          onClick={() => onRequestRemoveBlock?.(block)}
-                          aria-label={ws.removeBlock}
-                          title={ws.removeBlock}
-                          className="studio-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] hover:border-[var(--studio-danger-border-strong)] hover:bg-[var(--studio-danger-soft)] hover:text-[var(--studio-danger)] disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            draggable={false}
+                            aria-haspopup="menu"
+                            aria-expanded={isMenuOpenHere}
+                            aria-controls={isMenuOpenHere ? contextMenuId : undefined}
+                            aria-label={menuLabels.moreActions || menuLabels.blockActions}
+                            title={menuLabels.moreActions || menuLabels.blockActions}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const btn = e.currentTarget;
+                              const rect = btn.getBoundingClientRect();
+                              if (onOpenContextMenu) {
+                                onOpenContextMenu({
+                                  blockId: block.id,
+                                  anchor: { type: 'rect', rect },
+                                  originPanel: 'canvas',
+                                  triggerEl: btn,
+                                  focusRestoreEl: btn,
+                                });
+                                return;
+                              }
+                              moreTriggerRef.current = btn;
+                              focusRestoreRef.current = btn;
+                              setContextMenu((prev) =>
+                                prev?.blockId === block.id
+                                  ? null
+                                  : {
+                                      blockId: block.id,
+                                      anchor: {
+                                        type: 'rect',
+                                        rect,
+                                      },
+                                    }
+                              );
+                            }}
+                            className="studio-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--studio-border-control)] text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)] lg:h-7 lg:w-7"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -504,25 +750,125 @@ export default function BuilderCanvas({
                   )}
 
                   {/* Inline Position Insertion Trigger */}
-                  {!disableMutations && !isDraggingBlock && (
-                    <div className="flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => onInsertAtIndex?.(idx + 1)}
-                        aria-label={`${ws.insertBlockHere} ${idx + 1}`}
-                        className="studio-focus-ring inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface)]/60 px-2.5 py-0.5 text-[10px] font-medium text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]"
-                      >
-                        <Plus className="h-3 w-3" aria-hidden="true" />
-                        <span>{ws.addBlock}</span>
-                      </button>
-                    </div>
+                  {!readOnly && !isDraggingBlock && (
+                    onQuickInsertBlock ? (
+                      idx < blocks.length - 1 ? (
+                        <QuickInsertTrigger
+                          label={ws.addBlock}
+                          ariaLabel={`${quickInsertLabels.insertAfterBlock} ${String(idx + 1).padStart(2, '0')}`}
+                          disabled={quickInsertAvailability.disabled}
+                          disabledReason={quickInsertReason}
+                          expanded={isQuickInsertOpen && quickInsert?.key === `after-${block.id}`}
+                          controlsId={quickInsertId}
+                          onClick={(btn) =>
+                            openQuickInsertAt(
+                              createQuickInsertTarget({ mode: 'after', targetBlockId: block.id }),
+                              btn,
+                              `after-${block.id}`
+                            )
+                          }
+                        />
+                      ) : (
+                        <QuickInsertTrigger
+                          label={ws.addBlock}
+                          ariaLabel={quickInsertLabels.insertAtEnd}
+                          disabled={quickInsertAvailability.disabled}
+                          disabledReason={quickInsertReason}
+                          expanded={isQuickInsertOpen && quickInsert?.key === 'append'}
+                          controlsId={quickInsertId}
+                          onClick={(btn) =>
+                            openQuickInsertAt(
+                              createQuickInsertTarget({ mode: 'append' }),
+                              btn,
+                              'append'
+                            )
+                          }
+                        />
+                      )
+                    ) : !disableMutations ? (
+                      <div className="flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => onInsertAtIndex?.(idx + 1)}
+                          aria-label={`${ws.insertBlockHere} ${idx + 1}`}
+                          className="studio-focus-ring inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface)]/60 px-2.5 py-0.5 text-[10px] font-medium text-[var(--studio-muted)] transition-colors hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-accent)]"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <span>{ws.addBlock}</span>
+                        </button>
+                      </div>
+                    ) : null
                   )}
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </div>
       </div>
+
+      {!readOnly && onQuickInsertBlock && (
+        <QuickInsertPicker
+          id={quickInsertId}
+          isOpen={isQuickInsertOpen}
+          anchor={quickInsert?.anchor ?? null}
+          triggerRef={quickInsertTriggerRef}
+          isRtl={isRtl}
+          lang={lang}
+          isMobile={isMobileViewport}
+          labels={quickInsertLabels}
+          blockIcons={BLOCK_ICONS}
+          onSelectType={(type) => {
+            if (!quickInsert?.target) return;
+            onQuickInsertBlock(quickInsert.target, type);
+          }}
+          onClose={handleCloseQuickInsert}
+        />
+      )}
+
+      {!readOnly && !onOpenContextMenu && (
+        <BlockContextMenu
+          id={contextMenuId}
+          isOpen={Boolean(contextMenu)}
+          blockId={contextMenu?.blockId ?? null}
+          blocks={blocks}
+          anchor={contextMenu?.anchor ?? null}
+          triggerRef={moreTriggerRef}
+          focusRestoreRef={focusRestoreRef}
+          isRtl={isRtl}
+          isMobile={isMobileViewport}
+          labels={menuLabels}
+          blockIcons={BLOCK_ICONS}
+          blockMutationsDisabled={blockMutationsDisabled}
+          isSaving={isSaving}
+          isMediaBusy={isMediaBusy}
+          hasUnsupportedBlocks={hasUnsupportedBlocks}
+          partialSavePending={partialSavePending}
+          onClose={handleCloseContextMenu}
+          onEditSettings={(id) => onOpenBlockSettings?.(id)}
+          onDuplicateBlock={(id) =>
+            onDuplicateBlockById
+              ? onDuplicateBlockById(id)
+              : onDuplicateBlock?.(blocks.findIndex((b) => String(b.id) === String(id)))
+          }
+          onMoveBlock={(id, delta) =>
+            onMoveBlockById
+              ? onMoveBlockById(id, delta)
+              : onMoveBlock?.(blocks.findIndex((b) => String(b.id) === String(id)), delta)
+          }
+          onInsertBlock={(targetId, placement, type) =>
+            onInsertBlockRelative?.(targetId, placement, type)
+          }
+          onRequestDelete={(id) => {
+            if (onRequestRemoveBlockById) {
+              onRequestRemoveBlockById(id);
+            } else {
+              const found = blocks.find((b) => String(b.id) === String(id));
+              if (found) onRequestRemoveBlock?.(found);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

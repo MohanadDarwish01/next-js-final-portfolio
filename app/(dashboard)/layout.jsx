@@ -3,9 +3,9 @@ import '../styles/dashboard.css';
 import DashboardProviders from '@/components/dashboard/DashboardProviders';
 
 const dashboardFont = Tajawal({
-  subsets: ['arabic', 'latin'], // drop 'arabic' if it's a Latin-only font
-  weight: ['400', '500', '700'], // use weights supported by that font
-  variable: '--font-cairo',      // 2. keep this variable name unchanged
+  subsets: ['arabic', 'latin'],
+  weight: ['400', '500', '700'],
+  variable: '--font-studio',
   display: 'swap',
 });
 
@@ -18,8 +18,8 @@ export default function DashboardRootLayout({ children }) {
   return (
     <div
       data-dashboard-theme="studio"
-      className={`${dashboardFont.variable} font-cairo min-h-screen antialiased`}
-      style={{ fontFamily: 'var(--font-cairo), system-ui, sans-serif' }}
+      className={`${dashboardFont.variable} font-studio min-h-dvh antialiased`}
+      style={{ fontFamily: 'var(--font-studio), system-ui, sans-serif' }}
     >
       <DashboardProviders fontClass={dashboardFont.variable}>
         {children}

@@ -323,4 +323,120 @@ test('isBlockEmpty identifies empty supported blocks while protecting dividers, 
     }),
     false
   );
+
+  // Finite numeric 0 on a supported renderable field is meaningful content,
+  // while NaN/Infinity and unknown numeric metadata are NOT treated as content.
+  assert.equal(
+    isBlockEmpty({
+      ...createEmptyBlock('heading_text', 0),
+      content: { en: { heading: 0, body: '' }, ar: { heading: '', body: '' } },
+    }),
+    false
+  );
+  assert.equal(
+    isBlockEmpty({
+      ...createEmptyBlock('heading_text', 0),
+      content: { en: { heading: Number.NaN, body: '' }, ar: { heading: Infinity, body: '' } },
+    }),
+    true
+  );
+  assert.equal(
+    isBlockEmpty({
+      ...createEmptyBlock('heading_text', 0),
+      content: { en: { heading: '', body: '', unknownNumericMeta: 0 }, ar: { heading: '', body: '' } },
+    }),
+    true
+  );
+});
+
+test('resolveBuilderShortcut rejects repeat destructive/save/toggle shortcuts, IME composition, defaultPrevented, and modal/slider contexts', () => {
+  // Repeat rejected for destructive/save/duplicate/undo, allowed for plain ArrowDown navigation
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 'Delete', repeat: true, target: { tagName: 'DIV' } },
+      { enabled: true, blockMutationsDisabled: false, selectedBlockId: 'blk_1' }
+    ),
+    null
+  );
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 'd', ctrlKey: true, repeat: true, target: { tagName: 'DIV' } },
+      { enabled: true, blockMutationsDisabled: false, selectedBlockId: 'blk_1' }
+    ),
+    null
+  );
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 's', metaKey: true, repeat: true, target: { tagName: 'INPUT' } },
+      { enabled: true, saveDisabled: false, selectedBlockId: 'blk_1' }
+    ),
+    null
+  );
+  assert.deepEqual(
+    resolveBuilderShortcut(
+      { key: 'ArrowDown', repeat: true, target: { tagName: 'DIV' } },
+      { enabled: true, blockMutationsDisabled: false, selectedBlockId: 'blk_1' }
+    ),
+    { action: 'select_next', preventDefault: true }
+  );
+
+  // IME composition (isComposing or keyCode 229) rejected even for Ctrl+S
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 's', ctrlKey: true, isComposing: true, target: { tagName: 'INPUT' } },
+      { enabled: true, saveDisabled: false }
+    ),
+    null
+  );
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 's', ctrlKey: true, keyCode: 229, target: { tagName: 'INPUT' } },
+      { enabled: true, saveDisabled: false }
+    ),
+    null
+  );
+
+  // defaultPrevented & saveDisabled
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 'p', ctrlKey: true, defaultPrevented: true, target: { tagName: 'DIV' } },
+      { enabled: true }
+    ),
+    null
+  );
+  assert.equal(
+    resolveBuilderShortcut(
+      { key: 's', ctrlKey: true, target: { tagName: 'INPUT' } },
+      { enabled: true, saveDisabled: true }
+    ),
+    null
+  );
+
+  // Dialog / Listbox / Slider isolation
+  assert.equal(
+    resolveBuilderShortcut(
+      {
+        key: 'Delete',
+        target: {
+          tagName: 'BUTTON',
+          closest: (sel) => (sel.includes('[role="dialog"]') ? {} : null),
+        },
+      },
+      { enabled: true, selectedBlockId: 'blk_1' }
+    ),
+    null
+  );
+  assert.equal(
+    resolveBuilderShortcut(
+      {
+        key: 'ArrowDown',
+        target: {
+          tagName: 'DIV',
+          closest: (sel) => (sel.includes('[role="slider"]') ? {} : null),
+        },
+      },
+      { enabled: true, selectedBlockId: 'blk_1' }
+    ),
+    null
+  );
 });
